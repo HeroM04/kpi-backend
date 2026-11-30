@@ -217,11 +217,18 @@ public class CheckinService {
                 throw new IllegalArgumentException("Bạn chưa cập nhật ảnh đại diện (Avatar). Vui lòng cập nhật để sử dụng tính năng nhận diện khuôn mặt!");
             }
             log.info("[Checkin] Đang gọi AWS Rekognition để xác thực khuôn mặt user {}...", userId);
-            boolean isMatched = faceRecognitionService.compareFacesUrls(user.getAvatarUrl(), request.getPhotoUrl());
-            if (!isMatched) {
+            var ketQua = faceRecognitionService.soKhuonMat(user.getAvatarUrl(), request.getPhotoUrl());
+            if (ketQua == FaceRecognitionService.KetQuaSoMat.KHONG_KHOP) {
                 throw new IllegalArgumentException("Xác thực khuôn mặt thất bại! Người trong ảnh không khớp với ảnh đại diện của bạn.");
             }
-            log.info("[Checkin] Xác thực khuôn mặt thành công cho user {}!", userId);
+            if (ketQua == FaceRecognitionService.KetQuaSoMat.KHONG_SO_DUOC) {
+                // 30/11/2026: tài khoản AWS bị khóa, máy chủ từ chối mọi lượt chấm công
+                // vào. Dịch vụ so mặt hỏng không phải lỗi của nhân sự — cho qua như khi
+                // tắt so mặt (app vẫn bắt ảnh có mặt người, Admin vẫn xem được ảnh).
+                log.error("[Checkin] Không so được khuôn mặt user {} (dịch vụ nhận diện lỗi) — vẫn ghi nhận chấm công", userId);
+            } else {
+                log.info("[Checkin] Xác thực khuôn mặt thành công cho user {}!", userId);
+            }
         }
 
         // Tọa độ + bán kính lấy theo phòng ban của nhân viên (sửa được trên Web Admin)

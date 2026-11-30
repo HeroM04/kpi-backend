@@ -21,6 +21,74 @@ public class FaceRecognitionService {
     @Value("${aws.rekognition.similarity-threshold:60.0}")
     private Float similarityThreshold;
 
+    /** Kết quả so khuôn mặt — tách "không khớp" khỏi "không so được". */
+    public enum KetQuaSoMat {
+        /** Đúng người. */
+        KHOP,
+        /** AWS đã nhìn ảnh và nói không khớp / không thấy mặt / ảnh hỏng. */
+        KHONG_KHOP,
+        /** Không so được vì lỗi ngoài ảnh: khóa AWS hỏng, tài khoản AWS bị khóa, mất mạng, không tải được ảnh. */
+        KHONG_SO_DUOC
+    }
+
+    /**
+     * So ảnh đại diện với ảnh chấm công.
+     *
+     * <p>30/11/2026: tài khoản AWS bị tạm khóa → mọi lời gọi trả
+     * UnrecognizedClientException. {@link #compareFacesUrls} gộp lỗi đó với "không
+     * khớp" nên máy chủ từ chối MỌI lượt chấm công vào, cả công ty không chấm được.
+     * Hàm này trả {@link KetQuaSoMat#KHONG_SO_DUOC} cho các lỗi không phải do ảnh,
+     * để chỗ gọi cho qua thay vì chặn người đúng.
+     */
+    public KetQuaSoMat soKhuonMat(String anhDaiDienUrl, String anhChamCongUrl) {
+        if (anhDaiDienUrl == null || anhDaiDienUrl.isEmpty() || anhChamCongUrl == null || anhChamCongUrl.isEmpty()) {
+            log.warn("[Rekognition] Thiếu ảnh để so (URL trống).");
+            return KetQuaSoMat.KHONG_SO_DUOC;
+        }
+        byte[] daiDien;
+        byte[] chamCong;
+        try {
+            daiDien = taiAnh(anhDaiDienUrl);
+            chamCong = taiAnh(anhChamCongUrl);
+        } catch (Exception e) {
+            log.error("[Rekognition] Không tải được ảnh để so: {}", e.getMessage());
+            return KetQuaSoMat.KHONG_SO_DUOC;
+        }
+        try {
+            CompareFacesResponse response = rekognitionClient.compareFaces(CompareFacesRequest.builder()
+                    .sourceImage(Image.builder().bytes(SdkBytes.fromByteArray(daiDien)).build())
+                    .targetImage(Image.builder().bytes(SdkBytes.fromByteArray(chamCong)).build())
+                    .similarityThreshold(similarityThreshold)
+                    .build());
+            for (CompareFacesMatch match : response.faceMatches()) {
+                if (match.similarity() >= similarityThreshold) {
+                    log.info("[Rekognition] ✅ Khuôn mặt khớp — Similarity: {}%", match.similarity());
+                    return KetQuaSoMat.KHOP;
+                }
+            }
+            log.warn("[Rekognition] ❌ Không khớp — {} mặt khớp dưới ngưỡng, {} mặt không khớp (ngưỡng {}%)",
+                    response.faceMatches().size(), response.unmatchedFaces().size(), similarityThreshold);
+            return KetQuaSoMat.KHONG_KHOP;
+        } catch (InvalidParameterException | InvalidImageFormatException | ImageTooLargeException e) {
+            // AWS đã đọc ảnh: không có mặt người, sai định dạng, quá lớn — là chuyện của ảnh
+            log.warn("[Rekognition] ❌ Ảnh không so được: {}", e.getMessage());
+            return KetQuaSoMat.KHONG_KHOP;
+        } catch (RekognitionException e) {
+            log.error("[Rekognition] Lỗi từ phía AWS: {} — ErrorCode: {}", e.getMessage(),
+                    e.awsErrorDetails() == null ? null : e.awsErrorDetails().errorCode());
+            return KetQuaSoMat.KHONG_SO_DUOC;
+        } catch (Exception e) {
+            log.error("[Rekognition] Không gọi được AWS: {}", e.getMessage());
+            return KetQuaSoMat.KHONG_SO_DUOC;
+        }
+    }
+
+    private static byte[] taiAnh(String url) throws java.io.IOException {
+        try (InputStream in = new URL(url).openStream()) {
+            return in.readAllBytes();
+        }
+    }
+
     /**
      * So sánh ảnh từ 2 URL (Ví dụ: Avatar Cloudinary vs Ảnh Checkin Cloudinary)
      */

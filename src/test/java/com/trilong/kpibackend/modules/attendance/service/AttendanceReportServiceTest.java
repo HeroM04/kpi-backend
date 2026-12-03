@@ -186,6 +186,22 @@ class AttendanceReportServiceTest {
     }
 
     @Test
+    @DisplayName("Check-in sau 10:00: bỏ buổi sáng, tối đa 0,5 công dù làm đến hết giờ; đúng 10:00 vẫn đủ công")
+    void vaoSauMuoiGio() {
+        LocalDate thuHai = LocalDate.of(2026, 10, 5);
+        LocalTime moc = LocalTime.of(8, 45);
+        assertThat(AttendanceReportService.tinhNgay(thuHai, List.of(
+                luot(1, "APPROVED", 10, 5, 10, 1, "CHECK_IN"), luot(1, "APPROVED", 10, 5, 17, 30, "CHECK_OUT")), moc).cong())
+                .isEqualTo(0.5);
+        assertThat(AttendanceReportService.tinhNgay(thuHai, List.of(
+                luot(1, "APPROVED", 10, 5, 10, 0, "CHECK_IN"), luot(1, "APPROVED", 10, 5, 17, 30, "CHECK_OUT")), moc).cong())
+                .isEqualTo(1.0);
+        assertThat(AttendanceReportService.tinhNgay(thuHai, List.of(
+                luot(1, "APPROVED", 10, 5, 13, 30, "CHECK_IN"), luot(1, "APPROVED", 10, 5, 17, 30, "CHECK_OUT")), moc).cong())
+                .isEqualTo(0.5);
+    }
+
+    @Test
     @DisplayName("Công một ngày: chỉ vào hoặc chỉ ra 0,5; đủ vào–ra theo số giờ; lượt bị từ chối bỏ qua; chờ duyệt ghi rõ")
     void congMotNgay() {
         LocalDate thuHai = LocalDate.of(2026, 10, 5);

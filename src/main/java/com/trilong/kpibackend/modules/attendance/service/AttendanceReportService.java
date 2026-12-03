@@ -64,6 +64,9 @@ public class AttendanceReportService {
     /** Thứ Bảy làm nửa ngày nên công tối đa 0,5. */
     static final double CONG_TOI_DA_THU_BAY = 0.5;
 
+    /** Vào sau mốc này là bỏ buổi sáng: chỉ tính công buổi chiều, tối đa 0,5. */
+    static final LocalTime MOC_BO_BUOI_SANG = LocalTime.of(10, 0);
+
     /** Mỗi khối nhân sự cách nhau 62 dòng — đúng bước của file máy chấm công. */
     static final int BUOC_KHOI = 62;
 
@@ -357,6 +360,8 @@ public class AttendanceReportService {
         // Thứ Bảy làm nửa ngày: tối đa 0,5 công dù ở lại cả ngày. Chủ nhật không
         // tính công — vẫn ghi giờ vào/ra để đối chiếu.
         if (thu == DayOfWeek.SATURDAY) cong = Math.min(cong, CONG_TOI_DA_THU_BAY);
+        // Check-in sau 10:00: không tính công buổi sáng, chỉ buổi chiều — tối đa 0,5
+        if (vao != null && vao.truncatedTo(ChronoUnit.MINUTES).isAfter(MOC_BO_BUOI_SANG)) cong = Math.min(cong, 0.5);
         if (thu == DayOfWeek.SUNDAY) cong = 0;
         boolean ngayThuong = thu != DayOfWeek.SATURDAY && thu != DayOfWeek.SUNDAY;
         int tre = 0;

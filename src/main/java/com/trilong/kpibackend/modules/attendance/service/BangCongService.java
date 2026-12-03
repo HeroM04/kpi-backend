@@ -138,6 +138,11 @@ public class BangCongService {
                 }
                 if (vaoDauTien != null) vao = vaoDauTien.withZoneSameInstant(VN_ZONE).format(GIO);
                 if (raCuoi != null) ra = raCuoi.withZoneSameInstant(VN_ZONE).format(GIO);
+                // Check-in sau 10:00: bỏ buổi sáng, chỉ tính công buổi chiều — tối đa 0,5
+                if (vaoDauTien != null && vaoDauTien.withZoneSameInstant(VN_ZONE).toLocalTime()
+                        .truncatedTo(java.time.temporal.ChronoUnit.MINUTES).isAfter(AttendanceReportService.MOC_BO_BUOI_SANG)) {
+                    congNgay = Math.min(congNgay, 0.5);
+                }
 
                 String trangThaiVang = vangCua.get(d);
                 if (d.getDayOfWeek() == DayOfWeek.SUNDAY) ky = "-";

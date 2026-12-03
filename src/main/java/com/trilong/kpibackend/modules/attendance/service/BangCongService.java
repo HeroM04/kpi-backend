@@ -108,10 +108,13 @@ public class BangCongService {
             Map<LocalDate, List<CheckinLog>> cuaNguoi = chamCong.getOrDefault(u.getId(), Map.of());
             Map<LocalDate, String> vangCua = vang.getOrDefault(u.getId(), Map.of());
             Map<String, Map<String, String>> o = new LinkedHashMap<>();
-            int cong = 0, muon = 0, khongPhep = 0, coPhep = 0, choDuyet = 0;
+            double cong = 0;
+            int muon = 0, khongPhep = 0, coPhep = 0, choDuyet = 0;
 
             for (LocalDate d = dau; !d.isAfter(cuoi); d = d.plusDays(1)) {
                 String ky = "";
+                // Thứ Bảy làm nửa ngày: tối đa 0,5 công — như bảng công Excel (AttendanceReportService)
+                double congNgay = d.getDayOfWeek() == DayOfWeek.SATURDAY ? 0.5 : 1;
                 String vao = null, ra = null;
 
                 List<CheckinLog> logs = cuaNguoi.get(d);
@@ -146,9 +149,9 @@ public class BangCongService {
                     // Admin "Chỉ tính công — tính là đi muộn" thì ghi M dù giờ chấm còn trong hạn
                     boolean dung = checkinService.laDungGio(u, vaoDauTien)
                             && !CheckinService.CHI_CONG_DI_MUON.equals(luotVaoDau.getChiTinhCong());
-                    ky = dung ? "V" : "M"; cong++; if (!dung) muon++;
+                    ky = dung ? "V" : "M"; cong += congNgay; if (!dung) muon++;
                 }
-                else if (coDuyet) { ky = "V"; cong++; }            // chỉ có check-out được duyệt
+                else if (coDuyet) { ky = "V"; cong += congNgay; }            // chỉ có check-out được duyệt
                 else if (coTuChoi) ky = "R";
                 else if ("UNEXCUSED".equals(trangThaiVang)) { ky = "X"; khongPhep++; }
                 // còn lại: chưa tới ngày / trước ngày vào làm / chưa chốt → rỗng

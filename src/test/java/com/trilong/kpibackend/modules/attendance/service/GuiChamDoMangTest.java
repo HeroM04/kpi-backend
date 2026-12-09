@@ -99,4 +99,36 @@ class GuiChamDoMangTest {
         assertEquals(luc(8, 30, 0).minusHours(30), khongDoDuoc.gio());
         assertNotEquals(luc(8, 30, 0).toLocalDate(), khongDoDuoc.gio().toLocalDate());
     }
+
+    @Test
+    @DisplayName("Bấm Check-out 20:01 hôm trước, sáng hôm sau mới gửi được → nhận, giữ giờ bấm, chờ duyệt")
+    void guiMuonQuaNgay() {
+        ZonedDateTime sangNay = ZonedDateTime.of(2026, 12, 9, 8, 30, 0, 0, VN);
+        ZonedDateTime tối = ZonedDateTime.of(2026, 12, 8, 20, 1, 0, 0, VN);
+        long cho = java.time.Duration.between(tối, sangNay).getSeconds();
+        var g = CheckinService.guiMuonQuaNgay(CheckinService.xetGioBam(sangNay, tối, cho), sangNay);
+        assertEquals(tối, g.gio());
+        assertTrue(g.canDuyet());
+        assertTrue(g.lyDo().contains("Gửi muộn sang ngày hôm sau"));
+        assertTrue(g.lyDo().contains("20:01"));
+    }
+
+    @Test
+    @DisplayName("Trong ngày thì không đụng gì; quá 7 ngày vẫn từ chối")
+    void guiMuonGioiHan() {
+        var trongNgay = CheckinService.xetGioBam(luc(8, 47, 10), luc(8, 44, 10), 180L);
+        assertSame(trongNgay, CheckinService.guiMuonQuaNgay(trongNgay, luc(8, 47, 10)));
+
+        ZonedDateTime bayGio = luc(9, 0, 0);
+        var quaLau = CheckinService.xetGioBam(bayGio, null, 8L * 24 * 3600);
+        assertThrows(IllegalArgumentException.class, () -> CheckinService.guiMuonQuaNgay(quaLau, bayGio));
+    }
+
+    @Test
+    @DisplayName("Ghi chú của nhân sự giữ nguyên, lý do chờ duyệt nối thêm")
+    void ghepLyDo() {
+        assertEquals("trực VL · Gửi muộn", CheckinService.ghepLyDo("trực VL", "Gửi muộn"));
+        assertEquals("Gửi muộn", CheckinService.ghepLyDo("", "Gửi muộn"));
+        assertEquals("trực VL", CheckinService.ghepLyDo("trực VL", null));
+    }
 }

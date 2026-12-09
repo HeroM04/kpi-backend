@@ -25,6 +25,7 @@ class CheckinLichSuThangTest {
     private static final ZoneId VN = ZoneId.of("Asia/Ho_Chi_Minh");
 
     @Mock CheckinLogRepository checkinLogRepository;
+    @org.mockito.Mock com.trilong.kpibackend.modules.attendance.repository.LeaveRequestRepository leaveRequestRepository;
     @InjectMocks CheckinService service;
 
     private CheckinLog luot(long id, int ngay, int gio) {

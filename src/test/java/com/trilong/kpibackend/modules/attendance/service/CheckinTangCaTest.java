@@ -46,6 +46,7 @@ class CheckinTangCaTest {
     @Mock SimpMessagingTemplate messagingTemplate;
     @Mock FaceRecognitionService faceRecognitionService;
     @Mock TangCaService tangCaService;
+    @org.mockito.Mock com.trilong.kpibackend.modules.attendance.repository.LeaveRequestRepository leaveRequestRepository;
     @InjectMocks CheckinService service;
 
     private CheckinLog luot(long ma, String loai, String trangThai, ZonedDateTime luc) {

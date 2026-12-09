@@ -148,6 +148,9 @@ public class CheckinService {
     private TangCaService tangCaService;
 
     @Autowired
+    private com.trilong.kpibackend.modules.attendance.repository.LeaveRequestRepository leaveRequestRepository;
+
+    @Autowired
     private KpiLedgerEntryRepository ledgerRepository;
 
     /**
@@ -198,12 +201,7 @@ public class CheckinService {
         }
 
         ZonedDateTime bayGio = ZonedDateTime.now(VN_ZONE);
-        GioBam gioBam = xetGioBam(bayGio, request.getLucBam(), request.getDaChoGiay());
-        if (!gioBam.gio().toLocalDate().equals(bayGio.toLocalDate())) {
-            throw new IllegalArgumentException("Lượt chấm công lúc " + gio(gioBam.gio()) + " ngày "
-                    + gioBam.gio().format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"))
-                    + " không gửi được trong ngày nên không nhận tự động. Báo Admin thêm chấm công tay cho ngày đó.");
-        }
+        GioBam gioBam = guiMuonQuaNgay(xetGioBam(bayGio, request.getLucBam(), request.getDaChoGiay()), bayGio);
 
         CheckinLog vuaGui = timLuotVuaGui(userId, actionType, gioBam.gio());
         if (vuaGui != null) {
@@ -307,6 +305,63 @@ public class CheckinService {
             }
         }
         return new GioBam(nay, null, false, null);
+    }
+
+    /** Lượt bấm từ hôm trước gửi tới muộn nhất trong chừng này ngày thì nhận, chờ duyệt. */
+    static final int GUI_MUON_TOI_DA_NGAY = 7;
+
+    /**
+     * Lượt bấm của NGÀY TRƯỚC mới gửi tới được (app giữ lại vì mất mạng, người
+     * dùng tắt app, sáng hôm sau mở app mới gửi lại).
+     *
+     * <p>Trước 09/12/2026 máy chủ từ chối hẳn: app đã báo nhân sự "không cần chụp
+     * lại", sáng hôm sau lại báo "không được nhận" — lượt chấm công mất trắng,
+     * phải đi báo Admin thêm tay. Nay nhận với trạng thái <b>chờ duyệt</b>, giữ
+     * đúng giờ bấm, ảnh, vị trí; Admin bấm duyệt là điểm tính như lượt bình
+     * thường (và gỡ vắng không phép nếu ngày đó đã bị chốt — xem
+     * {@link #goVangKhongPhep}). Quá {@link #GUI_MUON_TOI_DA_NGAY} ngày thì vẫn từ chối.
+     */
+    static GioBam guiMuonQuaNgay(GioBam gb, ZonedDateTime bayGio) {
+        LocalDate ngayBam = gb.gio().withZoneSameInstant(VN_ZONE).toLocalDate();
+        LocalDate homNay = bayGio.withZoneSameInstant(VN_ZONE).toLocalDate();
+        if (!ngayBam.isBefore(homNay)) return gb;
+        String ngay = gb.gio().withZoneSameInstant(VN_ZONE)
+                .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"));
+        if (ngayBam.isBefore(homNay.minusDays(GUI_MUON_TOI_DA_NGAY))) {
+            throw new IllegalArgumentException("Lượt chấm công lúc " + gio(gb.gio()) + " ngày " + ngay
+                    + " gửi quá muộn (hơn " + GUI_MUON_TOI_DA_NGAY + " ngày) nên không nhận. Báo Admin thêm chấm công tay cho ngày đó.");
+        }
+        return new GioBam(gb.gio(), gb.guiChamGiay(), true,
+                "Gửi muộn sang ngày hôm sau do mạng (bấm lúc " + gio(gb.gio()) + " ngày " + ngay + ") — cần duyệt");
+    }
+
+    /**
+     * Ngày đã bị chốt vắng không phép mà nay có lượt chấm công được duyệt (Admin
+     * thêm tay, hoặc duyệt lượt gửi muộn) → hoàn đúng số điểm đã thực trừ và bỏ
+     * dấu vắng trên bảng công: người ta có đi làm, chỉ là chưa chấm được.
+     */
+    @Transactional
+    public void goVangKhongPhep(Long userId, LocalDate ngay, String viSao) {
+        var r = leaveRequestRepository.findByUserIdAndLeaveDate(userId, ngay).orElse(null);
+        if (r == null || !"UNEXCUSED".equals(r.getStatus())) return;
+        String ddMM = ngay.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM"));
+        if (Boolean.TRUE.equals(r.getKpiApplied())) {
+            ZonedDateTime trua = ngay.atTime(12, 0).atZone(VN_ZONE);
+            int daTru = kpiCalculationService.diemThucDaTru(userId, "attendance",
+                    "Vắng không phép ngày " + ddMM, trua, -LeaveRequestService.KPI_LEAVE_UNEXCUSED);
+            if (daTru > 0) {
+                kpiCalculationService.updateKpiPoints(userId, "attendance", daTru, trua,
+                        "Hoàn điểm vắng không phép ngày " + ddMM + " — " + viSao);
+            }
+        }
+        // Bản ghi máy tự tạo thì xóa; vốn là đơn xin vắng bị từ chối thì trả về "từ chối"
+        if (r.getReason() == null || r.getReason().startsWith("Hệ thống tự ghi nhận")) {
+            leaveRequestRepository.delete(r);
+        } else {
+            r.setStatus("REJECTED");
+            r.setKpiApplied(false);
+            leaveRequestRepository.save(r);
+        }
     }
 
     private static String phut(long giay) {
@@ -678,6 +733,14 @@ public class CheckinService {
             // Duyệt bản ghi check-out muộn cũng được tính tăng ca như chấm công tại chỗ
             awardOvertimeIfEligible(checkinLog.getUserId(), checkinLog.getActionType(),
                     checkinLog.getCheckinTime().withZoneSameInstant(VN_ZONE), checkinLog.getId());
+            // Duyệt lượt của ngày đã qua (gửi muộn, ngoại tuyến, thêm tay) mà ngày đó
+            // đã bị chốt vắng không phép → gỡ vắng, hoàn điểm
+            LocalDate ngayLuot = com.trilong.kpibackend.core.utils.GioVN.ngayCua(checkinLog.getCheckinTime());
+            if (ngayLuot.isBefore(LocalDate.now(VN_ZONE))) {
+                goVangKhongPhep(checkinLog.getUserId(), ngayLuot,
+                        ChamCongTayService.LOAI.equals(checkinLog.getCheckinType())
+                                ? "Admin đã thêm chấm công tay" : "Admin đã duyệt chấm công ngày đó");
+            }
             log.info("[Checkin]  Duyệt {} #{} → {} KPI cho userId={}", checkinLog.getActionType(), id, (kpiPoints > 0 ? "+" + kpiPoints : kpiPoints), checkinLog.getUserId());
         } else if ("APPROVED".equals(oldStatus) && !"APPROVED".equals(newStatus.toUpperCase())) {
             // Phải quy về giờ Việt Nam: giá trị đọc từ DB đang ở múi giờ UTC,
@@ -958,7 +1021,7 @@ public class CheckinService {
             // Gửi chậm quá 30 phút (hoặc không đo được): chờ duyệt, chưa cộng điểm.
             // Duyệt xong đi đường updateStatus — tính điểm theo đúng giờ bấm.
             checkinLog.setStatus("PENDING");
-            if (checkinLog.getNote() == null || checkinLog.getNote().isBlank()) checkinLog.setNote(gioBam.lyDo());
+            checkinLog.setNote(ghepLyDo(checkinLog.getNote(), gioBam.lyDo()));
             CheckinLog cho = checkinLogRepository.save(checkinLog);
             log.info("[Checkin]  OFFICE {} userId={} bấm lúc {} → PENDING (gửi chậm {} giây)",
                     finalActionType, userId, now.toLocalTime(), gioBam.guiChamGiay());
@@ -1020,7 +1083,7 @@ public class CheckinService {
         checkinLog.setDistanceToOffice(distance);
         checkinLog.setAddress(req.getAddress());
         checkinLog.setPhotoUrl(req.getPhotoUrl());
-        checkinLog.setNote(req.getNote());
+        checkinLog.setNote(gioBam.canDuyet() ? ghepLyDo(req.getNote(), gioBam.lyDo()) : req.getNote());
         checkinLog.setGuiChamGiay(gioBam.guiChamGiay());
         checkinLog.setMaLuot(req.getMaLuot());
         checkinLog.setStatus("PENDING");
@@ -1035,7 +1098,13 @@ public class CheckinService {
         return saved;
     }
 
-    /** Chuẩn hóa actionType — mặc định CHECK_IN */
+    /** Ghi chú của nhân sự + lý do phải chờ duyệt (gửi chậm / gửi muộn qua ngày). */
+    static String ghepLyDo(String note, String lyDo) {
+        if (lyDo == null || lyDo.isBlank()) return note;
+        if (note == null || note.isBlank()) return lyDo;
+        return note.trim() + " · " + lyDo;
+    }
+
     /**
      * Lượt cùng loại (vào / ra) của người này vừa gửi trong {@link #CUA_SO_GUI_LAP},
      * chưa bị từ chối. Bỏ qua lượt Admin thêm tay — giờ của nó do Admin chọn.

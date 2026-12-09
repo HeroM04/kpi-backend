@@ -48,6 +48,7 @@ class CheckinSuaGioTest {
     @Mock SimpMessagingTemplate messagingTemplate;
     @Mock FaceRecognitionService faceRecognitionService;
     @Mock TangCaService tangCaService;
+    @org.mockito.Mock com.trilong.kpibackend.modules.attendance.repository.LeaveRequestRepository leaveRequestRepository;
     @InjectMocks CheckinService service;
 
     private final List<CheckinLog> trongNgay = new ArrayList<>();

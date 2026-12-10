@@ -23,5 +23,8 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     List<SocialPost> findAllByOrderBySubmittedAtDesc();
 
     long countByStatus(String status);
+
+    /** Bài theo trạng thái có link chứa đoạn này (không phân biệt hoa thường) — để giải link Facebook rút gọn. */
+    List<SocialPost> findByStatusAndLinkContainingIgnoreCase(String status, String doan);
 }
 

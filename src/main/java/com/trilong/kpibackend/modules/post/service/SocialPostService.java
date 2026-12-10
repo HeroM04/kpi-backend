@@ -52,6 +52,9 @@ public class SocialPostService {
         if (!link.isEmpty() && !link.toLowerCase().startsWith("http")) {
             throw new IllegalArgumentException("Link phải bắt đầu bằng http hoặc https.");
         }
+        // Bỏ đuôi chuyển hướng của link story.php; link rút gọn facebook.com/share/…
+        // được GiaiLinkFacebookScheduler giải ngầm sau ít phút (không bắt nhân sự chờ)
+        link = com.trilong.kpibackend.core.utils.LinkFacebook.gonLinkBai(link);
 
         SocialPost post = SocialPost.builder()
                 .user(user)
@@ -143,7 +146,7 @@ public class SocialPostService {
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bài viết MXH có ID: " + postId));
 
         if (dto.getPlatform() != null && !dto.getPlatform().isBlank()) post.setPlatform(chuanHoaNenTang(dto.getPlatform()));
-        if (dto.getLink() != null && !dto.getLink().isBlank()) post.setLink(dto.getLink());
+        if (dto.getLink() != null && !dto.getLink().isBlank()) post.setLink(com.trilong.kpibackend.core.utils.LinkFacebook.gonLinkBai(dto.getLink().trim()));
         if (dto.getCaption() != null) post.setCaption(dto.getCaption());
         if (dto.getScreenshotUrl() != null) post.setScreenshotUrl(dto.getScreenshotUrl());
         if (dto.getContentType() != null) post.setContentType(normalizeContentType(dto.getContentType()));

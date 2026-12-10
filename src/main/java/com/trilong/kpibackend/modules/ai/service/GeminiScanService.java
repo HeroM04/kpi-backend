@@ -2,6 +2,7 @@ package com.trilong.kpibackend.modules.ai.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.trilong.kpibackend.core.utils.AnhCloudinary;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
@@ -11,6 +12,7 @@ import org.springframework.web.client.RestClient;
 import java.net.InetAddress;
 import java.net.URI;
 import java.net.URL;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -38,6 +40,23 @@ public class GeminiScanService {
     private final RestClient restClient = RestClient.builder().build();
     private final ObjectMapper mapper = new ObjectMapper();
 
+    /** Số bài nhớ kết quả chấm; quá thì quên bài lâu không mở nhất. */
+    static final int SO_BAI_NHO = 3000;
+
+    /**
+     * Kết quả đã chấm, theo ảnh + caption. Web chấm lại MỖI LẦN mở chi tiết một
+     * bài: 09–10/12/2026 có ~850 lượt chấm cho ~320 bài chờ duyệt, mỗi lượt gửi
+     * nguyên ảnh sang Google. Chỉ nhớ kết quả chấm được; lỗi (Google bận, hết
+     * hạn mức) thì lần sau thử lại. Khởi động lại máy chủ thì chấm lại từ đầu.
+     */
+    private final Map<String, Map<String, Object>> daCham = Collections.synchronizedMap(
+            new LinkedHashMap<>(256, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Map<String, Object>> cu) {
+                    return size() > SO_BAI_NHO;
+                }
+            });
+
     @Value("${gemini.api-key:}")
     private String apiKey;
 
@@ -64,6 +83,11 @@ public class GeminiScanService {
             return result(0, "REVIEW",
                     "Máy chủ chưa cấu hình khóa API Gemini. Vui lòng liên hệ quản trị viên.");
         }
+
+        // Bài đã chấm thì trả lại kết quả cũ, không gửi ảnh sang Google lần nữa
+        String khoa = shot + "\n" + cap;
+        Map<String, Object> daCo = daCham.get(khoa);
+        if (daCo != null) return daCo;
 
         try {
             Map<String, Object> body = buildPayload(cap, shot);
@@ -121,7 +145,12 @@ public class GeminiScanService {
                 return result(0, "REVIEW", "Gemini trả về kết quả rỗng.");
             }
 
-            return parseResult(text);
+            Map<String, Object> ketQua = parseResult(text);
+            if (ketQua == null) {
+                return result(0, "REVIEW", "Kết quả AI trả về không đúng định dạng, cần xem xét thủ công.");
+            }
+            daCham.put(khoa, ketQua);
+            return ketQua;
 
         } catch (Exception e) {
             log.error("[AI] Lỗi khi gọi Gemini: {}", e.getMessage(), e);
@@ -134,13 +163,17 @@ public class GeminiScanService {
     private Map<String, Object> buildPayload(String caption, String screenshotUrl) {
         var parts = new java.util.ArrayList<Map<String, Object>>();
 
-        // Ảnh (nếu tải được) đặt trước phần chữ
+        // Ảnh (nếu tải được) đặt trước phần chữ. Ảnh trên Cloudinary thì xin bản
+        // thu nhỏ JPEG (~150 KB thay vì PNG gốc 1–4 MB): ảnh gửi sang Google tính
+        // vào băng thông gửi đi của Render, tải về thì không.
         if (!screenshotUrl.isEmpty()) {
             try {
-                byte[] bytes = downloadImage(screenshotUrl);
+                String banGui = AnhCloudinary.banBienDoi(screenshotUrl, AnhCloudinary.BAN_CHO_AI);
+                byte[] bytes = downloadImage(banGui);
                 if (bytes != null && bytes.length > 0) {
+                    log.info("[AI] Gửi Gemini ảnh {} KB", bytes.length / 1024);
                     parts.add(Map.of("inline_data", Map.of(
-                            "mime_type", guessMime(screenshotUrl),
+                            "mime_type", banGui.equals(screenshotUrl) ? guessMime(screenshotUrl) : "image/jpeg",
                             "data", java.util.Base64.getEncoder().encodeToString(bytes)
                     )));
                 }
@@ -240,7 +273,7 @@ public class GeminiScanService {
             return result(Math.max(0, Math.min(100, score)), suggestion, reason);
         } catch (Exception e) {
             log.error("[AI] Không đọc được JSON từ Gemini: {}", cleaned);
-            return result(0, "REVIEW", "Kết quả AI trả về không đúng định dạng, cần xem xét thủ công.");
+            return null;
         }
     }
 

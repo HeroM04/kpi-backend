@@ -27,6 +27,14 @@ app:
     refresh-expiration-ms: 604800000
   rekognition:
     enabled: true
+  # Ép cập nhật app điện thoại (xem PhienBanAppFilter). 0 = tắt, không chặn ai.
+  # Bật: đặt trên Render số build của bản mới nhất đã phát hành (Android: số trong
+  # tên bản trên GitHub Releases "build-NN"; iPhone: số build trên TestFlight).
+  # Đặt một trong hai số > 0 thì app chưa gửi số bản (phát hành trước 12/2026)
+  # bị chặn ở cả hai nền tảng.
+  cap-nhat-app:
+    build-toi-thieu-android: ${APP_BUILD_TOI_THIEU_ANDROID:0}
+    build-toi-thieu-ios: ${APP_BUILD_TOI_THIEU_IOS:0}
 
 aws:
   s3:

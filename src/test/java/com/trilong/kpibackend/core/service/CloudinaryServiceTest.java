@@ -10,14 +10,25 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.mock.web.MockMultipartFile;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
-/** Ảnh gửi lên Cloudinary: ảnh trên 10 MB được nén trước, ảnh thường gửi nguyên. */
+/**
+ * Ảnh gửi lên Cloudinary: ảnh trên 10 MB được nén trước, ảnh thường gửi nguyên,
+ * kèm bản thu nhỏ tự làm (tải lên trước ảnh gốc).
+ */
 class CloudinaryServiceTest {
 
     Uploader uploader;
@@ -32,10 +43,33 @@ class CloudinaryServiceTest {
         service = new CloudinaryService(cloudinary);
     }
 
-    private byte[] daGui() throws Exception {
+    /** Các lần gọi upload theo thứ tự: [dữ liệu, tùy chọn]. */
+    private List<Object> duLieuDaGui() throws Exception {
         ArgumentCaptor<Object> bat = ArgumentCaptor.forClass(Object.class);
-        verify(uploader).upload(bat.capture(), anyMap());
-        return (byte[]) bat.getValue();
+        verify(uploader, atLeastOnce()).upload(bat.capture(), anyMap());
+        return bat.getAllValues();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> tuyChonDaGui() throws Exception {
+        ArgumentCaptor<Map<String, Object>> bat = ArgumentCaptor.forClass(Map.class);
+        verify(uploader, atLeastOnce()).upload(any(), bat.capture());
+        return bat.getAllValues();
+    }
+
+    /** Ảnh gốc = lần tải lên cuối cùng. */
+    private byte[] anhGocDaGui() throws Exception {
+        List<Object> ds = duLieuDaGui();
+        return (byte[]) ds.get(ds.size() - 1);
+    }
+
+    private Map<String, Object> tuyChonAnhGoc() throws Exception {
+        List<Map<String, Object>> ds = tuyChonDaGui();
+        return ds.get(ds.size() - 1);
+    }
+
+    static BufferedImage doc(byte[] b) throws IOException {
+        return ImageIO.read(new ByteArrayInputStream(b));
     }
 
     @Test
@@ -47,16 +81,9 @@ class CloudinaryServiceTest {
         String url = service.uploadImage(new MockMultipartFile("file", "chup.png", "image/png", goc));
 
         assertThat(url).isEqualTo("https://res.cloudinary.com/x/anh.jpg");
-        byte[] gui = daGui();
+        byte[] gui = anhGocDaGui();
         assertThat(gui.length).isLessThan(ThuNhoAnh.TRAN_CLOUDINARY);
         assertThat(ThuNhoAnhTest.laJpeg(gui)).isTrue();
-    }
-
-    private Map<String, Object> tuyChon() throws Exception {
-        @SuppressWarnings("unchecked")
-        ArgumentCaptor<Map<String, Object>> bat = ArgumentCaptor.forClass(Map.class);
-        verify(uploader).upload(any(), bat.capture());
-        return bat.getValue();
     }
 
     @Test
@@ -66,9 +93,12 @@ class CloudinaryServiceTest {
 
         service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc), 7L, "luot-1734-abcdef");
 
-        Map<String, Object> tc = tuyChon();
-        assertThat(tc.get("public_id")).isEqualTo("kpi-system/" + CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef"));
-        assertThat(tc.get("overwrite")).isEqualTo(false);
+        String ten = "kpi-system/" + CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef");
+        List<Map<String, Object>> tc = tuyChonDaGui();
+        assertThat(tc).hasSize(2);
+        assertThat(tc.get(0).get("public_id")).isEqualTo(ten + "_t");
+        assertThat(tc.get(1).get("public_id")).isEqualTo(ten + "_g");
+        assertThat(tc).allSatisfy(m -> assertThat(m.get("overwrite")).isEqualTo(false));
     }
 
     @Test
@@ -83,24 +113,81 @@ class CloudinaryServiceTest {
     }
 
     @Test
-    @DisplayName("không có mã ảnh (app cũ) → tên ngẫu nhiên như trước")
+    @DisplayName("không có mã ảnh (app cũ) → tên ngẫu nhiên như trước, ghi đè được")
     void khongMa() throws Exception {
         byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(300, 200));
 
         service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc));
 
-        Map<String, Object> tc = tuyChon();
-        assertThat((String) tc.get("public_id")).startsWith("kpi-system/").hasSize("kpi-system/".length() + 36);
-        assertThat(tc.get("overwrite")).isEqualTo(true);
+        List<Map<String, Object>> tc = tuyChonDaGui();
+        String goc0 = (String) tc.get(1).get("public_id");
+        assertThat(goc0).startsWith("kpi-system/").endsWith("_g").hasSize("kpi-system/".length() + 36 + 2);
+        assertThat(tc.get(0).get("public_id")).isEqualTo(goc0.substring(0, goc0.length() - 2) + "_t");
+        assertThat(tc).allSatisfy(m -> assertThat(m.get("overwrite")).isEqualTo(true));
     }
 
     @Test
-    @DisplayName("ảnh nhỏ → gửi nguyên, không nén lại")
+    @DisplayName("ảnh nhỏ → ảnh gốc gửi nguyên, không nén lại")
     void anhNho() throws Exception {
         byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(300, 200));
 
         service.uploadImage(new MockMultipartFile("file", "nho.png", "image/png", goc));
 
-        assertThat(daGui()).isEqualTo(goc);
+        assertThat(anhGocDaGui()).isEqualTo(goc);
+    }
+
+    @Test
+    @DisplayName("bản thu nhỏ: JPEG 200×200, tải lên TRƯỚC ảnh gốc")
+    void banThuNho() throws Exception {
+        byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(960, 1280));
+
+        service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc), 7L, "luot-1734-abcdef");
+
+        List<Object> ds = duLieuDaGui();
+        assertThat(ds).hasSize(2);
+        byte[] thuNho = (byte[]) ds.get(0);
+        assertThat(ThuNhoAnhTest.laJpeg(thuNho)).isTrue();
+        BufferedImage a = doc(thuNho);
+        assertThat(a.getWidth()).isEqualTo(200);
+        assertThat(a.getHeight()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("máy chủ không đọc được ảnh (WebP, HEIC...) → chỉ tải ảnh gốc, tên cũ không đuôi")
+    void khongLamDuocThuNho() throws Exception {
+        byte[] la = new byte[20_000];
+        new Random(5).nextBytes(la);
+
+        service.uploadImage(new MockMultipartFile("file", "a.webp", "image/webp", la));
+
+        List<Map<String, Object>> tc = tuyChonDaGui();
+        assertThat(tc).hasSize(1);
+        assertThat((String) tc.get(0).get("public_id")).hasSize("kpi-system/".length() + 36);
+    }
+
+    @Test
+    @DisplayName("tải bản thu nhỏ lỗi → ảnh gốc vẫn lên, giữ tên cũ (chấm công không hỏng vì bản thu nhỏ)")
+    void loiBanThuNho() throws Exception {
+        when(uploader.upload(any(), argThat(m -> String.valueOf(m.get("public_id")).endsWith("_t"))))
+                .thenThrow(new IOException("mạng chập chờn"));
+        byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(300, 200));
+
+        String url = service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc), 7L, "luot-1734-abcdef");
+
+        assertThat(url).isEqualTo("https://res.cloudinary.com/x/anh.jpg");
+        assertThat(tuyChonAnhGoc().get("public_id"))
+                .isEqualTo("kpi-system/" + CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef"));
+    }
+
+    @Test
+    @DisplayName("xóa ảnh gốc có bản thu nhỏ → xóa cả hai; ảnh cũ → chỉ xóa nó")
+    void xoaCaCap() throws Exception {
+        service.deleteImage("kpi-system/abc_g");
+        service.deleteImage("kpi-system/cu");
+
+        verify(uploader).destroy(eq("kpi-system/abc_g"), anyMap());
+        verify(uploader).destroy(eq("kpi-system/abc_t"), anyMap());
+        verify(uploader).destroy(eq("kpi-system/cu"), anyMap());
+        verify(uploader, times(3)).destroy(any(), anyMap());
     }
 }

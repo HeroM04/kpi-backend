@@ -22,6 +22,8 @@ import java.util.regex.Pattern;
  *   <li>Validate file đầu vào (không rỗng, đúng định dạng ảnh).</li>
  *   <li>Nén ảnh ngay trên máy chủ ({@link ThuNhoAnh#gonLai}) rồi đẩy lên Cloudinary,
  *       không kèm phép biến đổi nào (đỡ tốn credit).</li>
+ *   <li>Tự làm bản thu nhỏ 200×200 tải lên cùng ({@link #DUOI_CO_THU_NHO}), để
+ *       web và app không phải nhờ Cloudinary thu nhỏ (mỗi lần tốn 1 lượt biến đổi).</li>
  *   <li>Trả về {@code secure_url} (HTTPS) của ảnh sau khi upload.</li>
  * </ul>
  *
@@ -51,6 +53,17 @@ public class CloudinaryService {
     public String uploadImage(MultipartFile file) throws IOException {
         return uploadImage(file, null, null);
     }
+
+    /**
+     * Đuôi tên ảnh gốc ĐÃ có bản thu nhỏ tự làm ({@code kpi-system/<mã>_g}). Web và
+     * app thấy đuôi này thì lấy bản thu nhỏ ở {@code kpi-system/<mã>_t.jpg} và xem
+     * lớn bằng chính ảnh gốc (đã nén ở máy chủ) — không nhờ Cloudinary biến đổi.
+     * Ảnh cũ (tên UUID trơn) vẫn xin Cloudinary thu nhỏ như trước.
+     * Hai tên chung 8 ký tự đầu nên don_anh.py giữ / dọn cả cặp.
+     */
+    public static final String DUOI_CO_THU_NHO = "_g";
+    /** Đuôi tên bản thu nhỏ vuông 200×200 JPEG đi kèm ảnh gốc {@link #DUOI_CO_THU_NHO}. */
+    public static final String DUOI_THU_NHO = "_t";
 
     /** Mã ảnh app gửi lên: chữ, số, gạch ngang, gạch dưới; 8–64 ký tự. */
     private static final Pattern MA_ANH_HOP_LE = Pattern.compile("[A-Za-z0-9_-]{8,64}");
@@ -95,13 +108,30 @@ public class CloudinaryService {
 
         String coDinh = tenCoDinh(userId, maAnh);
         String publicId = "kpi-system/" + (coDinh != null ? coDinh : UUID.randomUUID().toString());
+        // Tên cố định: đã có thì giữ ảnh cũ, trả lại đường dẫn cũ
+        boolean ghiDe = coDinh == null;
+
+        // Bản thu nhỏ tự làm, tải lên TRƯỚC ảnh gốc: có ảnh "…_g" là chắc chắn có "…_t".
+        // Không làm / không tải được thì ảnh gốc giữ tên cũ, web và app xin Cloudinary
+        // thu nhỏ như trước — chấm công không bao giờ hỏng vì bản thu nhỏ.
+        byte[] thuNho = ThuNhoAnh.anhVuong(duLieu, ThuNhoAnh.CANH_THU_NHO);
+        if (thuNho != null) {
+            try {
+                cloudinary.uploader().upload(thuNho, ObjectUtils.asMap(
+                        "public_id", publicId + DUOI_THU_NHO,
+                        "overwrite", ghiDe
+                ));
+                publicId += DUOI_CO_THU_NHO;
+            } catch (IOException | RuntimeException e) {
+                log.warn("[Cloudinary] Không tải được bản thu nhỏ, ảnh giữ tên cũ: {}", e.getMessage());
+            }
+        }
 
         Map<String, Object> uploadResult = cloudinary.uploader().upload(
                 duLieu,
                 ObjectUtils.asMap(
                         "public_id", publicId,
-                        // Tên cố định: đã có thì giữ ảnh cũ, trả lại đường dẫn cũ
-                        "overwrite", coDinh == null
+                        "overwrite", ghiDe
                 )
         );
 
@@ -138,8 +168,15 @@ public class CloudinaryService {
         return sau.isEmpty() ? null : sau;
     }
 
-    @SuppressWarnings("unchecked")
+    /** Xóa ảnh; ảnh gốc có bản thu nhỏ tự làm thì xóa luôn bản thu nhỏ. */
     public void deleteImage(String publicId) {
+        xoaMotAnh(publicId);
+        if (publicId != null && publicId.endsWith(DUOI_CO_THU_NHO)) {
+            xoaMotAnh(publicId.substring(0, publicId.length() - DUOI_CO_THU_NHO.length()) + DUOI_THU_NHO);
+        }
+    }
+
+    private void xoaMotAnh(String publicId) {
         try {
             cloudinary.uploader().destroy(publicId, ObjectUtils.emptyMap());
             log.info("[Cloudinary] Xoá ảnh thành công: {}", publicId);

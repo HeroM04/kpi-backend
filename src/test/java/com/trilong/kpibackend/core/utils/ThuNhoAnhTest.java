@@ -230,6 +230,69 @@ public class ThuNhoAnhTest {
         assertThat(a.getHeight()).isEqualTo(400);
     }
 
+    @Test
+    @DisplayName("ảnh thu nhỏ vuông: ảnh ngang cắt phần giữa như c_fill (trái đỏ, phải xanh)")
+    void anhVuongCatGiua() throws Exception {
+        // 600×300: nửa trái đỏ, nửa phải xanh → cắt giữa (x 150..450) → nửa trái đỏ, nửa phải xanh
+        BufferedImage ngang = new BufferedImage(600, 300, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = ngang.createGraphics();
+        g.setColor(Color.BLUE);
+        g.fillRect(0, 0, 600, 300);
+        g.setColor(Color.RED);
+        g.fillRect(0, 0, 300, 300);
+        g.dispose();
+
+        byte[] ra = ThuNhoAnh.anhVuong(png(ngang), ThuNhoAnh.CANH_THU_NHO);
+
+        assertThat(laJpeg(ra)).isTrue();
+        assertThat(ra.length).isLessThan(20_000);
+        BufferedImage a = doc(ra);
+        assertThat(a.getWidth()).isEqualTo(200);
+        assertThat(a.getHeight()).isEqualTo(200);
+        assertThat(new Color(a.getRGB(40, 100)).getRed()).isGreaterThan(200);
+        assertThat(new Color(a.getRGB(160, 100)).getBlue()).isGreaterThan(200);
+    }
+
+    @Test
+    @DisplayName("ảnh thu nhỏ vuông: JPEG xoay EXIF → đứng đúng chiều (trên đỏ, dưới xanh)")
+    void anhVuongXoayExif() throws Exception {
+        BufferedImage camBien = new BufferedImage(1600, 800, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = camBien.createGraphics();
+        g.setColor(Color.BLUE);
+        g.fillRect(0, 0, 1600, 800);
+        g.setColor(Color.RED);
+        g.fillRect(0, 0, 800, 800);
+        g.dispose();
+        byte[] jpeg = chenExif(jpeg(camBien, 0.9f), 6, false);
+
+        BufferedImage a = doc(ThuNhoAnh.anhVuong(jpeg, 200));
+
+        assertThat(a.getWidth()).isEqualTo(200);
+        assertThat(new Color(a.getRGB(100, 40)).getRed()).isGreaterThan(200);
+        assertThat(new Color(a.getRGB(100, 160)).getBlue()).isGreaterThan(200);
+    }
+
+    @Test
+    @DisplayName("ảnh thu nhỏ vuông: ảnh tí hon, PNG trong suốt → vẫn 200×200, nền trắng")
+    void anhVuongNho() throws Exception {
+        BufferedImage trongSuot = new BufferedImage(50, 80, BufferedImage.TYPE_INT_ARGB);
+
+        BufferedImage a = doc(ThuNhoAnh.anhVuong(png(trongSuot), 200));
+
+        assertThat(a.getWidth()).isEqualTo(200);
+        assertThat(a.getHeight()).isEqualTo(200);
+        assertThat(new Color(a.getRGB(100, 100)).getGreen()).isGreaterThan(240);
+    }
+
+    @Test
+    @DisplayName("ảnh thu nhỏ vuông: định dạng máy chủ không đọc được → null (dùng cách cũ)")
+    void anhVuongKhongDoc() {
+        byte[] rac = new byte[5_000];
+        new Random(2).nextBytes(rac);
+        assertThat(ThuNhoAnh.anhVuong(rac, 200)).isNull();
+        assertThat(ThuNhoAnh.anhVuong(new byte[0], 200)).isNull();
+    }
+
     /** Chèn đoạn APP1 Exif (chỉ có thẻ Orientation) ngay sau SOI. */
     static byte[] chenExif(byte[] jpeg, int huong, boolean xuoi) {
         ByteArrayOutputStream tiff = new ByteArrayOutputStream();

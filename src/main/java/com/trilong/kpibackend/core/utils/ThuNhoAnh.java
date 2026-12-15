@@ -113,6 +113,93 @@ public final class ThuNhoAnh {
         return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }
 
+    /** Cạnh ảnh thu nhỏ vuông: ô 36–72 điểm trên màn hình 2–3x, đúng cỡ bản c_fill,w_200,h_200 cũ. */
+    public static final int CANH_THU_NHO = 200;
+
+    /**
+     * Ảnh thu nhỏ vuông {@code canh}×{@code canh}: cắt phần giữa như {@code c_fill}
+     * của Cloudinary, xoay đứng theo EXIF, nền trắng thay phần trong suốt, JPEG.
+     *
+     * <p>15/12/2026: Cloudinary gói Free vượt 25 credit. Mỗi ảnh mới hiện trong
+     * danh sách lần đầu, Cloudinary phải tạo bản thu nhỏ = 1 lượt biến đổi
+     * (~5.000 lượt/tháng ≈ 5 credit). Máy chủ tự làm bản này lúc tải lên thì
+     * không tốn lượt nào; bản ~8 KB nên chỗ lưu không đáng kể.
+     *
+     * @return null khi không đọc được ảnh (HEIC, WebP, CMYK, ảnh hỏng) — chỗ gọi dùng cách cũ
+     */
+    public static byte[] anhVuong(byte[] goc, int canh) {
+        try {
+            int huong = huongExif(goc);
+            BufferedImage anh = docThua(goc, canh * 2);
+            if (anh == null) {
+                return null;
+            }
+            int w = anh.getWidth();
+            int h = anh.getHeight();
+            boolean nam = huong >= 5;
+            int rong = nam ? h : w;
+            int cao = nam ? w : h;
+            int canhCat = Math.min(rong, cao);
+            BufferedImage vuong = new BufferedImage(canhCat, canhCat, BufferedImage.TYPE_3BYTE_BGR);
+            Graphics2D g = vuong.createGraphics();
+            try {
+                g.setColor(Color.WHITE);
+                g.fillRect(0, 0, canhCat, canhCat);
+                g.translate(-(rong - canhCat) / 2.0, -(cao - canhCat) / 2.0);
+                g.transform(bienDoiExif(huong, w, h));
+                g.drawImage(anh, 0, 0, null);
+            } finally {
+                g.dispose();
+            }
+            // Thu mỗi lần một nửa rồi mới về đúng cỡ: thu một phát từ ảnh lớn bị răng cưa
+            while (vuong.getWidth() > canh * 2) {
+                vuong = thuVuong(vuong, vuong.getWidth() / 2);
+            }
+            if (vuong.getWidth() != canh) {
+                vuong = thuVuong(vuong, canh);
+            }
+            return maHoaJpeg(vuong, 0.8f);
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Giải mã thưa sao cho cạnh ngắn vẫn ≥ {@code canhNgan}; không có bộ đọc định dạng này thì null. */
+    private static BufferedImage docThua(byte[] goc, int canhNgan) throws IOException {
+        try (ImageInputStream vao = new MemoryCacheImageInputStream(new ByteArrayInputStream(goc))) {
+            Iterator<ImageReader> ds = ImageIO.getImageReaders(vao);
+            if (!ds.hasNext()) {
+                return null;
+            }
+            ImageReader doc = ds.next();
+            try {
+                doc.setInput(vao, true, true);
+                int w = doc.getWidth(0);
+                int h = doc.getHeight(0);
+                int buoc = Math.max(1, Math.min(w, h) / canhNgan);
+                buoc = (int) Math.max(buoc, Math.ceil(Math.sqrt((double) w * h / DIEM_ANH_GIAI_MA_TOI_DA)));
+                ImageReadParam p = doc.getDefaultReadParam();
+                p.setSourceSubsampling(buoc, buoc, 0, 0);
+                return doc.read(0, p);
+            } finally {
+                doc.dispose();
+            }
+        }
+    }
+
+    private static BufferedImage thuVuong(BufferedImage anh, int canh) {
+        BufferedImage ra = new BufferedImage(canh, canh, BufferedImage.TYPE_3BYTE_BGR);
+        Graphics2D g = ra.createGraphics();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+            g.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+            g.drawImage(anh, 0, 0, canh, canh, null);
+        } finally {
+            g.dispose();
+        }
+        return ra;
+    }
+
     /**
      * Đổi ảnh sang JPEG nhỏ hơn {@link #NGUONG_NEN}.
      *

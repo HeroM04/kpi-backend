@@ -167,6 +167,20 @@ class FieldBattleServiceTest {
         verify(fieldBattleRepository, times(2)).save(any());
     }
 
+    @Test
+    @DisplayName("Gửi lại cùng ảnh sau cả tiếng (máy chủ đã lưu nhưng app hết chờ) → trả lại báo cáo cũ, không lưu thêm")
+    void guiLaiCungAnh() {
+        FieldBattle cu = daCo("MEETING", "tiếp khách");
+        when(userRepository.khoaTheoId(7L)).thenReturn(Optional.of(nhanSu));
+        when(fieldBattleRepository.findByUserIdAndSubmittedAtAfter(eq(7L), any())).thenReturn(java.util.List.of());
+        when(fieldBattleRepository.findFirstByUserIdAndPhotoUrl(7L, "https://anh/x.jpg")).thenReturn(Optional.of(cu));
+        var dto = guiBaoCao("MEETING", "tiếp khách");
+        dto.setPhotoUrl("https://anh/x.jpg");
+
+        assertThat(service.submitBattle(7L, dto)).isSameAs(cu);
+        verify(fieldBattleRepository, never()).save(any());
+    }
+
     // ── Sửa báo cáo qua modal "Sửa" trên web (PUT /field-battle/{id}) ─────────
 
     private com.trilong.kpibackend.modules.battle.dto.UpdateFieldBattleDTO sua(String trangThai, String lyDo) {

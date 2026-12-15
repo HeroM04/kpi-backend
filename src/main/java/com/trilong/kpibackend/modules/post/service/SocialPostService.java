@@ -56,6 +56,14 @@ public class SocialPostService {
         // được GiaiLinkFacebookScheduler giải ngầm sau ít phút (không bắt nhân sự chờ)
         link = com.trilong.kpibackend.core.utils.LinkFacebook.gonLinkBai(link);
 
+        // Cùng một ảnh chụp = cùng một bài: app gửi lại sau khi hết chờ trong khi
+        // máy chủ đã lưu bài → trả lại bài cũ, không tạo bài trùng
+        if (dto.getScreenshotUrl() != null && !dto.getScreenshotUrl().isBlank()) {
+            SocialPost daCo = socialPostRepository
+                    .findFirstByUserIdAndScreenshotUrl(userId, dto.getScreenshotUrl()).orElse(null);
+            if (daCo != null) return daCo;
+        }
+
         SocialPost post = SocialPost.builder()
                 .user(user)
                 .platform(nenTang)

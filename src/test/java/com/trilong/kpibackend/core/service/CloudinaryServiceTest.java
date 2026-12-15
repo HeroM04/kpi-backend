@@ -52,6 +52,48 @@ class CloudinaryServiceTest {
         assertThat(ThuNhoAnhTest.laJpeg(gui)).isTrue();
     }
 
+    private Map<String, Object> tuyChon() throws Exception {
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> bat = ArgumentCaptor.forClass(Map.class);
+        verify(uploader).upload(any(), bat.capture());
+        return bat.getValue();
+    }
+
+    @Test
+    @DisplayName("có mã ảnh → tên cố định, không ghi đè (gửi lại nhận đúng ảnh cũ, không sinh ảnh mồ côi)")
+    void maAnhCoDinh() throws Exception {
+        byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(300, 200));
+
+        service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc), 7L, "luot-1734-abcdef");
+
+        Map<String, Object> tc = tuyChon();
+        assertThat(tc.get("public_id")).isEqualTo("kpi-system/" + CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef"));
+        assertThat(tc.get("overwrite")).isEqualTo(false);
+    }
+
+    @Test
+    @DisplayName("tên cố định: cùng người cùng mã → như nhau; khác người → khác; mã sai dạng → không dùng")
+    void tenCoDinh() {
+        String a = CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef");
+        assertThat(a).isEqualTo(CloudinaryService.tenCoDinh(7L, "luot-1734-abcdef")).hasSize(36);
+        assertThat(CloudinaryService.tenCoDinh(8L, "luot-1734-abcdef")).isNotEqualTo(a);
+        assertThat(CloudinaryService.tenCoDinh(7L, "ngan")).isNull();
+        assertThat(CloudinaryService.tenCoDinh(7L, "../../ghi-de-anh")).isNull();
+        assertThat(CloudinaryService.tenCoDinh(null, "luot-1734-abcdef")).isNull();
+    }
+
+    @Test
+    @DisplayName("không có mã ảnh (app cũ) → tên ngẫu nhiên như trước")
+    void khongMa() throws Exception {
+        byte[] goc = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(300, 200));
+
+        service.uploadImage(new MockMultipartFile("file", "a.png", "image/png", goc));
+
+        Map<String, Object> tc = tuyChon();
+        assertThat((String) tc.get("public_id")).startsWith("kpi-system/").hasSize("kpi-system/".length() + 36);
+        assertThat(tc.get("overwrite")).isEqualTo(true);
+    }
+
     @Test
     @DisplayName("ảnh nhỏ → gửi nguyên, không nén lại")
     void anhNho() throws Exception {

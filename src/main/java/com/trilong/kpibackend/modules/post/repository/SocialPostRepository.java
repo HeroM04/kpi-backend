@@ -16,6 +16,9 @@ public interface SocialPostRepository extends JpaRepository<SocialPost, Long> {
     @EntityGraph(attributePaths = {"user", "approvedBy"})
     List<SocialPost> findByUserIdOrderBySubmittedAtDesc(Long userId);
 
+    /** Bài của người này đã mang đúng ảnh chụp này — để nhận ra lượt gửi lại. */
+    Optional<SocialPost> findFirstByUserIdAndScreenshotUrl(Long userId, String screenshotUrl);
+
     @EntityGraph(attributePaths = {"user", "approvedBy"})
     List<SocialPost> findByStatusOrderBySubmittedAtDesc(String status);
 

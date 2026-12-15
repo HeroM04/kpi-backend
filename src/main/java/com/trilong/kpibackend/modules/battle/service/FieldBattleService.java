@@ -69,6 +69,13 @@ public class FieldBattleService {
             log.info("[ThucChien] Bỏ lượt gửi lặp của userId={} — trùng báo cáo #{}", userId, daGui.getId());
             return daGui;
         }
+        // Cùng một tấm ảnh = cùng một báo cáo: app gửi lại sau khi hết chờ (máy chủ
+        // thật ra đã lưu), có khi cách cả tiếng — quá cửa sổ 2 phút ở trên
+        FieldBattle cungAnh = timBaoCaoCungAnh(userId, dto.getPhotoUrl());
+        if (cungAnh != null) {
+            log.info("[ThucChien] Bỏ lượt gửi lại của userId={} — ảnh đã thuộc báo cáo #{}", userId, cungAnh.getId());
+            return cungAnh;
+        }
 
         FieldBattle battle = FieldBattle.builder()
                 .user(user)
@@ -101,6 +108,11 @@ public class FieldBattleService {
                 .stream()
                 .filter(b -> loai.equals(chuanHoaLoai(b.getBattleType())) && k.equals(chuanNoiDung(b.getContent())))
                 .findFirst().orElse(null);
+    }
+
+    private FieldBattle timBaoCaoCungAnh(Long userId, String anh) {
+        if (anh == null || anh.isBlank()) return null;
+        return fieldBattleRepository.findFirstByUserIdAndPhotoUrl(userId, anh).orElse(null);
     }
 
     private static String chuanNoiDung(String s) {

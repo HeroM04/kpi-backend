@@ -43,6 +43,12 @@ public class OneOnOneTrainingService {
 
     @Transactional
     public OneOnOneTrainingDto submitOneOnOneTraining(Long userId, String content, String photoUrl) {
+        // Cùng một ảnh = cùng một báo cáo: bấm gửi lại sau khi hết chờ mà máy chủ
+        // đã lưu thì trả lại báo cáo cũ, không tạo bản trùng
+        if (photoUrl != null && !photoUrl.isBlank()) {
+            OneOnOneTraining daCo = oneOnOneTrainingRepository.findFirstByUserIdAndPhotoUrl(userId, photoUrl).orElse(null);
+            if (daCo != null) return mapToDto(daCo);
+        }
         OneOnOneTraining training = oneOnOneTrainingRepository.save(OneOnOneTraining.builder()
                 .userId(userId)
                 .content(content)

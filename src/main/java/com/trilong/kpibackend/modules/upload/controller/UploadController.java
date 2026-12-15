@@ -1,5 +1,6 @@
 package com.trilong.kpibackend.modules.upload.controller;
 
+import com.trilong.kpibackend.core.security.UserPrincipal;
 import com.trilong.kpibackend.core.service.CloudinaryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
@@ -8,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -41,6 +43,8 @@ public class UploadController {
      * Upload một file ảnh lên Cloudinary.
      *
      * @param file File ảnh (jpg, png, webp, ...) — tối đa 25 MB (application.yml); ảnh trên 10 MB được nén trước khi gửi Cloudinary
+     * @param maAnh mã app tạo cho từng tấm ảnh (không bắt buộc): gửi lại cùng mã
+     *              thì nhận lại đúng ảnh đã lưu, không sinh ảnh mới
      * @return JSON chứa {@code url} — đường link HTTPS đến ảnh trên Cloudinary
      */
     @Operation(
@@ -49,9 +53,12 @@ public class UploadController {
     )
     @PostMapping(value = "/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
-    public ResponseEntity<?> uploadImage(@RequestParam("file") MultipartFile file) {
+    public ResponseEntity<?> uploadImage(@AuthenticationPrincipal UserPrincipal currentUser,
+                                         @RequestParam("file") MultipartFile file,
+                                         @RequestParam(value = "maAnh", required = false) String maAnh) {
         try {
-            String url = cloudinaryService.uploadImage(file);
+            Long userId = currentUser != null ? currentUser.getUserId() : null;
+            String url = cloudinaryService.uploadImage(file, userId, maAnh);
             return ResponseEntity.ok(Map.of(
                     "status", "SUCCESS",
                     "data", Map.of("url", url)

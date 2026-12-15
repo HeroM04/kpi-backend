@@ -151,6 +151,85 @@ public class ThuNhoAnhTest {
                 .hasMessageContaining("10 MB");
     }
 
+    static byte[] jpeg(BufferedImage anh, float chatLuong) throws IOException {
+        javax.imageio.ImageWriter ghi = ImageIO.getImageWritersByFormatName("jpeg").next();
+        ByteArrayOutputStream ra = new ByteArrayOutputStream();
+        try (javax.imageio.stream.MemoryCacheImageOutputStream out = new javax.imageio.stream.MemoryCacheImageOutputStream(ra)) {
+            ghi.setOutput(out);
+            javax.imageio.ImageWriteParam p = ghi.getDefaultWriteParam();
+            p.setCompressionMode(javax.imageio.ImageWriteParam.MODE_EXPLICIT);
+            p.setCompressionQuality(chatLuong);
+            ghi.write(null, new javax.imageio.IIOImage(anh, null, null), p);
+        } finally {
+            ghi.dispose();
+        }
+        return ra.toByteArray();
+    }
+
+    @Test
+    @DisplayName("gọn lại: PNG ảnh thực chiến (> 300 KB, dưới 10 MB) → JPEG nhẹ hơn, giữ cỡ")
+    void gonPng() throws Exception {
+        byte[] goc = png(nhieu(600, 800));
+        assertThat(goc.length).isBetween(ThuNhoAnh.NGUONG_GON_PNG + 1, ThuNhoAnh.NGUONG_NEN);
+
+        byte[] ra = ThuNhoAnh.gonLai(goc);
+
+        assertThat(laJpeg(ra)).isTrue();
+        assertThat(ra.length).isLessThan(goc.length);
+        BufferedImage a = doc(ra);
+        assertThat(a.getWidth()).isEqualTo(600);
+        assertThat(a.getHeight()).isEqualTo(800);
+    }
+
+    @Test
+    @DisplayName("gọn lại: JPEG camera trên 1 MB, ngang quá 1920 → thu về 1920")
+    void gonJpegLon() throws Exception {
+        byte[] goc = jpeg(nhieu(2400, 1800), 0.95f);
+        assertThat(goc.length).isGreaterThan(ThuNhoAnh.NGUONG_GON_JPEG);
+
+        BufferedImage a = doc(ThuNhoAnh.gonLai(goc));
+
+        assertThat(a.getWidth()).isEqualTo(1920);
+        assertThat(a.getHeight()).isEqualTo(1440);
+    }
+
+    @Test
+    @DisplayName("gọn lại: ảnh chấm công JPEG nhỏ, PNG nhỏ, GIF, định dạng lạ → gửi nguyên mảng gốc")
+    void gonGiuNguyen() throws Exception {
+        byte[] chamCong = jpeg(nhieu(240, 320), 0.85f);
+        assertThat(ThuNhoAnh.gonLai(chamCong)).isSameAs(chamCong);
+
+        byte[] pngNho = png(new BufferedImage(100, 100, BufferedImage.TYPE_INT_RGB));
+        assertThat(ThuNhoAnh.gonLai(pngNho)).isSameAs(pngNho);
+
+        byte[] gif = new byte[500_000];
+        new Random(3).nextBytes(gif);
+        gif[0] = 'G';
+        gif[1] = 'I';
+        gif[2] = 'F';
+        assertThat(ThuNhoAnh.gonLai(gif)).isSameAs(gif);
+
+        byte[] pngHong = new byte[500_000];
+        new Random(4).nextBytes(pngHong);
+        System.arraycopy(new byte[]{(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A}, 0, pngHong, 0, 8);
+        assertThat(ThuNhoAnh.gonLai(pngHong)).isSameAs(pngHong);
+    }
+
+    @Test
+    @DisplayName("gọn lại: JPEG nhỏ nhưng xoay bằng EXIF → lưu bản đã xoay đứng")
+    void gonXoayExif() throws Exception {
+        BufferedImage camBien = new BufferedImage(400, 200, BufferedImage.TYPE_INT_RGB);
+        byte[] goc = chenExif(jpeg(camBien, 0.85f), 6, false);
+        assertThat(goc.length).isLessThan(ThuNhoAnh.NGUONG_GON_JPEG);
+
+        byte[] ra = ThuNhoAnh.gonLai(goc);
+
+        assertThat(ThuNhoAnh.huongExif(ra)).isEqualTo(1);
+        BufferedImage a = doc(ra);
+        assertThat(a.getWidth()).isEqualTo(200);
+        assertThat(a.getHeight()).isEqualTo(400);
+    }
+
     /** Chèn đoạn APP1 Exif (chỉ có thẻ Orientation) ngay sau SOI. */
     static byte[] chenExif(byte[] jpeg, int huong, boolean xuoi) {
         ByteArrayOutputStream tiff = new ByteArrayOutputStream();

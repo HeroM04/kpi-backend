@@ -28,8 +28,11 @@ import java.util.Iterator;
  * màn hình bài đăng nhiều hình có thể nặng 11 MB và bị từ chối.
  *
  * <p>Ảnh vượt ngưỡng được đổi sang JPEG, ngang tối đa 1920 px (đúng cỡ Cloudinary
- * vẫn cắt khi lưu, nên không mất gì so với trước), giữ chiều xoay theo EXIF.
+ * từng cắt khi lưu, nên không mất gì so với trước), giữ chiều xoay theo EXIF.
  * Ảnh nhỏ hơn ngưỡng không đụng tới.
+ *
+ * <p>{@link #gonLai} dùng cùng cách nén cho mọi ảnh tải lên, thay phép biến đổi
+ * lúc tải lên của Cloudinary (tốn credit).
  */
 public final class ThuNhoAnh {
 
@@ -59,6 +62,55 @@ public final class ThuNhoAnh {
 
     public static boolean canNen(long soByte) {
         return soByte > NGUONG_NEN;
+    }
+
+    /** PNG nặng hơn mức này thì đổi sang JPEG trước khi lưu. */
+    static final int NGUONG_GON_PNG = 300 * 1024;
+    /** JPEG nặng hơn mức này (ảnh camera gốc vài MB) thì nén lại trước khi lưu. */
+    static final int NGUONG_GON_JPEG = 1024 * 1024;
+
+    /**
+     * Gọn ảnh ngay trên máy chủ trước khi lưu lên Cloudinary, thay cho phép biến
+     * đổi lúc tải lên của Cloudinary.
+     *
+     * <p>15/12/2026: Cloudinary gói Free vượt 25 credit. Mỗi ảnh tải lên kèm phép
+     * biến đổi (thu về ngang 1920 px, nén "auto:good") tốn 1 lượt biến đổi:
+     * ~5.000 ảnh/tháng ≈ 5 credit, mà PNG vẫn lưu nguyên 2–5 MB. Làm ở đây thì
+     * không tốn credit, và PNG thành JPEG nhẹ hơn nhiều lần (đỡ cả dung lượng lưu
+     * lẫn băng thông khi app bản cũ tải ảnh gốc).
+     *
+     * <ul>
+     *   <li>Trên 9,5 MB: bắt buộc nén ({@link #thuNho}), không được thì báo người dùng.</li>
+     *   <li>PNG trên 300 KB, JPEG trên 1 MB, JPEG xoay bằng EXIF: đổi sang JPEG
+     *       ngang ≤ 1920 px, xoay đứng sẵn.</li>
+     *   <li>Còn lại (ảnh chấm công 150 KB, GIF, HEIC, WebP...) hoặc không đọc được:
+     *       gửi nguyên như trước.</li>
+     * </ul>
+     * Trả về chính mảng {@code goc} khi không đổi gì.
+     */
+    public static byte[] gonLai(byte[] goc) throws IOException {
+        if (canNen(goc.length)) {
+            return thuNho(goc);
+        }
+        boolean jpeg = goc.length > 2 && (goc[0] & 0xFF) == 0xFF && (goc[1] & 0xFF) == 0xD8;
+        int huong = jpeg ? huongExif(goc) : 1;
+        boolean nenLai = jpeg
+                ? goc.length > NGUONG_GON_JPEG || huong != 1
+                : laPng(goc) && goc.length > NGUONG_GON_PNG;
+        if (!nenLai) {
+            return goc;
+        }
+        try {
+            byte[] ra = thuNho(goc);
+            // Ảnh xoay bằng EXIF: luôn lấy bản đã xoay đứng, kể cả khi không nhẹ hơn
+            return ra.length < goc.length || huong != 1 ? ra : goc;
+        } catch (IllegalArgumentException e) {
+            return goc; // PNG hỏng, JPEG CMYK...: gửi nguyên, Cloudinary vẫn nhận
+        }
+    }
+
+    private static boolean laPng(byte[] b) {
+        return b.length > 8 && (b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G';
     }
 
     /**

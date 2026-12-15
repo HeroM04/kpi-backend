@@ -18,7 +18,8 @@ import java.util.UUID;
  * <p>Hàm {@link #uploadImage(MultipartFile)} chịu trách nhiệm:
  * <ul>
  *   <li>Validate file đầu vào (không rỗng, đúng định dạng ảnh).</li>
- *   <li>Đẩy ảnh lên Cloudinary với nén tự động chất lượng tốt nhất (auto:good).</li>
+ *   <li>Nén ảnh ngay trên máy chủ ({@link ThuNhoAnh#gonLai}) rồi đẩy lên Cloudinary,
+ *       không kèm phép biến đổi nào (đỡ tốn credit).</li>
  *   <li>Trả về {@code secure_url} (HTTPS) của ảnh sau khi upload.</li>
  * </ul>
  *
@@ -50,13 +51,14 @@ public class CloudinaryService {
             throw new IllegalArgumentException("Chỉ chấp nhận file ảnh (jpg, png, webp, ...).");
         }
 
-        // Cloudinary gói Free từ chối ảnh trên 10 MB ("File size too large") —
-        // hay gặp ở ảnh chụp màn hình PNG. Nén sang JPEG trước khi gửi.
-        byte[] duLieu = file.getBytes();
-        if (ThuNhoAnh.canNen(duLieu.length)) {
-            int truoc = duLieu.length;
-            duLieu = ThuNhoAnh.thuNho(duLieu);
-            log.info("[Cloudinary] Ảnh {} byte quá trần 10 MB, đã nén còn {} byte", truoc, duLieu.length);
+        // Nén ngay trên máy chủ (PNG → JPEG, ngang ≤ 1920 px, xoay đứng theo EXIF),
+        // KHÔNG nhờ Cloudinary biến đổi lúc tải lên: mỗi lần như vậy tốn 1 lượt
+        // biến đổi, ~5.000 lượt/tháng ≈ 5 credit gói Free. Ảnh trên 10 MB Cloudinary
+        // từ chối ("File size too large") nên luôn được nén.
+        byte[] goc = file.getBytes();
+        byte[] duLieu = ThuNhoAnh.gonLai(goc);
+        if (duLieu != goc) {
+            log.info("[Cloudinary] Đã nén ảnh {} byte còn {} byte", goc.length, duLieu.length);
         }
 
         // Tạo public_id ngẫu nhiên để tránh trùng tên
@@ -66,13 +68,7 @@ public class CloudinaryService {
                 duLieu,
                 ObjectUtils.asMap(
                         "public_id", publicId,
-                        "overwrite", true,
-                        // Nén ảnh tự động — giảm dung lượng mà vẫn giữ chất lượng tốt
-                        "quality", "auto:good",
-                        // Tự động format tốt nhất cho từng trình duyệt (webp, avif, ...)
-                        "fetch_format", "auto",
-                        // Giới hạn kích thước tối đa để tránh ảnh quá lớn
-                        "transformation", new com.cloudinary.Transformation().width(1920).crop("limit").generate()
+                        "overwrite", true
                 )
         );
 

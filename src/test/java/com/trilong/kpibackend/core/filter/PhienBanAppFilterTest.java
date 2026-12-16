@@ -91,9 +91,12 @@ class PhienBanAppFilterTest {
         assertThat(chay(bat, "POST", "/api/v1/auth/refresh", null, null, DART).getStatus()).isEqualTo(426);
         assertThat(chay(bat, "POST", "/api/v1/auth/refresh", "39", "android", DART).getStatus()).isEqualTo(426);
         assertThat(chay(bat, "POST", "/api/v1/auth/quen-mat-khau", null, null, DART).getStatus()).isEqualTo(426);
-        // Lời nhắn không còn hứa "giữ nguyên đăng nhập"
-        assertThat(chay(bat, "POST", "/api/v1/auth/login", null, null, DART)
-                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("đăng nhập lại");
+        // Đăng nhập: câu đầu nói rõ phải cập nhật mới đăng nhập được
+        for (String[] app : new String[][]{{null, null}, {"39", "android"}, {"159", "ios"}}) {
+            assertThat(chay(bat, "POST", "/api/v1/auth/login", app[0], app[1], DART)
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
+                    .contains("\"message\":\"Bạn cần cập nhật bản mới để đăng nhập.");
+        }
     }
 
     @Test

@@ -149,7 +149,7 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
             boolean laAppCu = userAgent != null && userAgent.startsWith("Dart/");
             if (!laAppCu) return null;
             return new Chan("khong-ro", 0, Math.max(toiThieuAndroid, toiThieuIos), linkAndroid,
-                    "Ứng dụng Trí Long Land trên máy bạn đã cũ nên tạm dừng. Vui lòng cập nhật bản mới:\n"
+                    "Bạn cần cập nhật bản mới để đăng nhập.\n"
                             + "- iPhone: mở app TestFlight, chọn Trí Long Land, bấm Cập nhật.\n"
                             + "- Android: tắt hẳn app rồi mở lại, bấm Cập nhật ở hộp hiện ra "
                             + "(hoặc tải tại " + linkAndroid + ").\n"
@@ -166,12 +166,12 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
         return switch (nt) {
             case "android" -> toiThieuAndroid > 0 && so < toiThieuAndroid
                     ? new Chan("android", so, toiThieuAndroid, linkAndroid,
-                    "Ứng dụng trên máy bạn đã cũ nên tạm dừng. Bấm Cập nhật để tải bản mới, "
+                    "Bạn cần cập nhật bản mới để đăng nhập. Bấm Cập nhật để tải bản mới, "
                             + "cài xong mở app và đăng nhập lại.")
                     : null;
             case "ios" -> toiThieuIos > 0 && so < toiThieuIos
                     ? new Chan("ios", so, toiThieuIos, "itms-beta://",
-                    "Ứng dụng trên máy bạn đã cũ nên tạm dừng. Mở app TestFlight, chọn Trí Long Land, "
+                    "Bạn cần cập nhật bản mới để đăng nhập. Mở app TestFlight, chọn Trí Long Land, "
                             + "bấm Cập nhật, xong mở app và đăng nhập lại.")
                     : null;
             // Nền tảng khác (bản web của app...) không có gì để cập nhật.

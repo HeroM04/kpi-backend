@@ -97,7 +97,7 @@ public class FeedbackService {
             throw new IllegalArgumentException("Khiếu nại gắn bài phải có cả loại bài và mã bài.");
         }
         Map<String, Object> muc = mucKhieuNai.tomTat(loai, ma);
-        if (muc == null || !Objects.equals(muc.get("chuId"), senderId)) {
+        if (muc == null || (MucKhieuNai.phaiLaCuaMinh(loai) && !Objects.equals(muc.get("chuId"), senderId))) {
             throw new IllegalArgumentException("Không tìm thấy bài này trong lịch sử của bạn. Tải lại lịch sử rồi thử lại.");
         }
         return muc;
@@ -225,6 +225,11 @@ public class FeedbackService {
     }
 
     private FeedbackResponseDTO mapToDTO(Feedback f, Map<String, Object> muc) {
+        if (muc != null && MucKhieuNai.DAO_TAO_NHOM.equals(muc.get("loai"))) {
+            // Buổi học nhóm: người gửi đã có tên điểm danh chưa (Nhân sự bấm "Ghi nhận đã dự" thì có)
+            muc = new java.util.LinkedHashMap<>(muc);
+            muc.put("daDu", mucKhieuNai.daDu(f.getMucId(), f.getSenderId()));
+        }
         String senderName = null;
         if (!f.isAnonymous() && f.getSenderId() != null) {
             senderName = userRepository.findById(f.getSenderId())

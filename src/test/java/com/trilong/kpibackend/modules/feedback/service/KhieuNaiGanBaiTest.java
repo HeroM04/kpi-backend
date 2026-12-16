@@ -158,6 +158,31 @@ class KhieuNaiGanBaiTest {
     }
 
     @Test
+    @DisplayName("Buổi đào tạo nhóm: ai cũng khiếu nại được (thường vì chưa có tên điểm danh), kèm daDu của người gửi")
+    void buoiDaoTaoNhom() {
+        Map<String, Object> buoi = new LinkedHashMap<>(Map.of("id", 55L, "trangThai", "COMPLETED",
+                "loai", "DAO_TAO_NHOM", "tenLoai", "Đào tạo", "noiDung", "Kỹ năng chốt khách"));
+        when(mucKhieuNai.tomTat("DAO_TAO_NHOM", 55L)).thenReturn(buoi);
+        when(mucKhieuNai.daDu(55L, 9L)).thenReturn(false);
+
+        var kq = service.createAndBroadcastFeedback(9L, khieuNai("DAO_TAO_NHOM", "55"));
+
+        ArgumentCaptor<Feedback> luu = ArgumentCaptor.forClass(Feedback.class);
+        verify(feedbackRepository).saveAndFlush(luu.capture());
+        assertThat(luu.getValue().getMucLoai()).isEqualTo("DAO_TAO_NHOM");
+        assertThat(luu.getValue().getMucId()).isEqualTo(55L);
+        assertThat(kq.getMuc()).containsEntry("daDu", false).containsEntry("noiDung", "Kỹ năng chốt khách");
+    }
+
+    @Test
+    @DisplayName("Tên cũ DAO_TAO được hiểu là đào tạo 1-1")
+    void tenCuDaoTao() {
+        assertThat(MucKhieuNai.chuanLoai("dao_tao")).isEqualTo("DAO_TAO_1_1");
+        assertThat(MucKhieuNai.phaiLaCuaMinh("DAO_TAO_1_1")).isTrue();
+        assertThat(MucKhieuNai.phaiLaCuaMinh("DAO_TAO_NHOM")).isFalse();
+    }
+
+    @Test
     @DisplayName("Tóm tắt thực chiến: lấy mã người gửi, trạng thái, lý do, ảnh, khách, dự án")
     void tomTatThucChien() {
         User u = new User();

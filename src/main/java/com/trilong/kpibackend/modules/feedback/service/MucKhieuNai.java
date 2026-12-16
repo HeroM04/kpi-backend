@@ -11,7 +11,10 @@ import com.trilong.kpibackend.modules.feedback.entity.Feedback;
 import com.trilong.kpibackend.modules.post.entity.SocialPost;
 import com.trilong.kpibackend.modules.post.repository.SocialPostRepository;
 import com.trilong.kpibackend.modules.training.entity.OneOnOneTraining;
+import com.trilong.kpibackend.modules.training.entity.TrainingSession;
 import com.trilong.kpibackend.modules.training.repository.OneOnOneTrainingRepository;
+import com.trilong.kpibackend.modules.training.repository.TrainingAttendeeRepository;
+import com.trilong.kpibackend.modules.training.repository.TrainingSessionRepository;
 import com.trilong.kpibackend.modules.user.entity.User;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -23,8 +26,8 @@ import java.util.*;
 import java.util.function.Function;
 
 /**
- * Bài cụ thể mà một khiếu nại nhắm tới: thực chiến, bài đăng, đào tạo 1-1, chốt
- * căn hoặc một lượt chấm công.
+ * Bài cụ thể mà một khiếu nại nhắm tới: thực chiến, bài đăng, đào tạo 1-1, buổi
+ * đào tạo (học nhóm, điểm danh QR), chốt căn hoặc một lượt chấm công.
  *
  * <p>Trước đây nhân viên khiếu nại bằng lời ("bài tiếp khách tối 13/11 bị từ
  * chối…"), Nhân sự phải mở trang Thực chiến, lọc theo người, theo ngày mới ra
@@ -38,14 +41,24 @@ public class MucKhieuNai {
 
     public static final String THUC_CHIEN = "THUC_CHIEN";
     public static final String BAI_DANG = "BAI_DANG";
-    public static final String DAO_TAO = "DAO_TAO";
+    public static final String DAO_TAO_1_1 = "DAO_TAO_1_1";
+    /**
+     * Buổi đào tạo nhóm. Khác các loại kia, buổi học không "thuộc" người khiếu
+     * nại — thường họ khiếu nại vì KHÔNG có tên trong danh sách điểm danh — nên
+     * ai cũng khiếu nại được; tóm tắt kèm {@code daDu} của chính người gửi.
+     */
+    public static final String DAO_TAO_NHOM = "DAO_TAO_NHOM";
     public static final String CHOT_CAN = "CHOT_CAN";
     public static final String CHAM_CONG = "CHAM_CONG";
+
+    /** Tên cũ của DAO_TAO_1_1 (bản app build trước 16/12 chiều chưa phát hành, vẫn nhận cho chắc). */
+    static final String DAO_TAO_CU = "DAO_TAO";
 
     static final Map<String, String> TEN_LOAI = Map.of(
             THUC_CHIEN, "Thực chiến",
             BAI_DANG, "Bài đăng",
-            DAO_TAO, "Đào tạo 1-1",
+            DAO_TAO_1_1, "Đào tạo 1-1",
+            DAO_TAO_NHOM, "Đào tạo",
             CHOT_CAN, "Chốt căn",
             CHAM_CONG, "Chấm công");
 
@@ -54,6 +67,8 @@ public class MucKhieuNai {
     private final FieldBattleRepository thucChien;
     private final SocialPostRepository baiDang;
     private final OneOnOneTrainingRepository daoTao;
+    private final TrainingSessionRepository buoiDaoTao;
+    private final TrainingAttendeeRepository diemDanh;
     private final DealRepository chotCan;
     private final CheckinLogRepository chamCong;
 
@@ -61,6 +76,7 @@ public class MucKhieuNai {
     public static String chuanLoai(Object v) {
         if (v == null || v.toString().isBlank()) return null;
         String loai = v.toString().trim().toUpperCase(Locale.ROOT);
+        if (DAO_TAO_CU.equals(loai)) loai = DAO_TAO_1_1;
         if (!TEN_LOAI.containsKey(loai)) {
             throw new IllegalArgumentException("Loại bài khiếu nại không hợp lệ: " + v);
         }
@@ -84,6 +100,17 @@ public class MucKhieuNai {
         return luc instanceof ZonedDateTime t
                 ? "Khiếu nại " + ten + " " + t.withZoneSameInstant(GioVN.VN).format(NGAY_GIO)
                 : "Khiếu nại " + ten;
+    }
+
+    /** Bài này có cần là bài của chính người khiếu nại không (buổi đào tạo nhóm thì không). */
+    public static boolean phaiLaCuaMinh(String loai) {
+        return !DAO_TAO_NHOM.equals(loai);
+    }
+
+    /** Người này đã có tên trong danh sách điểm danh buổi đào tạo chưa. */
+    @Transactional(readOnly = true)
+    public boolean daDu(Long buoiId, Long nguoiId) {
+        return buoiId != null && nguoiId != null && diemDanh.existsBySessionIdAndUserId(buoiId, nguoiId);
     }
 
     /** Tóm tắt một bài; null nếu không có bài đó. */
@@ -116,7 +143,9 @@ public class MucKhieuNai {
         Map<String, Map<String, Object>> kq = new HashMap<>();
         gom(kq, THUC_CHIEN, can.get(THUC_CHIEN), thucChien::findAllById, FieldBattle::getId, MucKhieuNai::cuaThucChien);
         gom(kq, BAI_DANG, can.get(BAI_DANG), baiDang::findAllById, SocialPost::getId, MucKhieuNai::cuaBaiDang);
-        gom(kq, DAO_TAO, can.get(DAO_TAO), daoTao::findAllById, OneOnOneTraining::getId, MucKhieuNai::cuaDaoTao);
+        gom(kq, DAO_TAO_1_1, can.get(DAO_TAO_1_1), daoTao::findAllById, OneOnOneTraining::getId, MucKhieuNai::cuaDaoTao);
+        gom(kq, DAO_TAO_NHOM, can.get(DAO_TAO_NHOM), buoiDaoTao::findAllById, TrainingSession::getId,
+                MucKhieuNai::cuaBuoiDaoTao);
         gom(kq, CHOT_CAN, can.get(CHOT_CAN), chotCan::findAllById, Deal::getId, MucKhieuNai::cuaChotCan);
         gom(kq, CHAM_CONG, can.get(CHAM_CONG), chamCong::findAllById, CheckinLog::getId, MucKhieuNai::cuaChamCong);
         return kq;
@@ -152,6 +181,14 @@ public class MucKhieuNai {
     static Map<String, Object> cuaDaoTao(OneOnOneTraining t) {
         return dung(t.getId(), t.getUserId(), t.getStatus(), t.getRejectReason(), t.getSubmittedAt(),
                 t.getContent(), t.getPhotoUrl(), null, null);
+    }
+
+    /** Buổi học nhóm: tên buổi, giờ học, người dạy. Trạng thái = trạng thái buổi; daDu gắn sau theo người gửi. */
+    static Map<String, Object> cuaBuoiDaoTao(TrainingSession b) {
+        return dung(b.getId(), null, b.getStatus(), null, b.getStartTime(),
+                b.getTitle(), b.getPhotoUrl(), null,
+                noi("PROJECT".equals(b.getTrainingType()) ? "Đào tạo dự án" : "Đào tạo kỹ năng",
+                        nhan("Người dạy", b.getPresenter()), nhan("Địa điểm", b.getLocation())));
     }
 
     static Map<String, Object> cuaChotCan(Deal d) {

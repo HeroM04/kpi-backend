@@ -25,7 +25,17 @@ import java.util.Map;
  * <p>Nhắc nhân viên cập nhật app thì phần lớn không làm, tới khi bị chặn mới
  * làm. Bộ lọc này là cái chặn đó: app gửi kèm số bản của nó (đầu
  * {@value #DAU_SO_BUILD} và {@value #DAU_NEN_TANG}), bản nhỏ hơn mức tối thiểu
- * thì nhận mã {@value #MA_CAN_CAP_NHAT} kèm lời nhắn cách cập nhật.
+ * thì bị <b>đăng xuất và không đăng nhập lại được</b> cho tới khi cập nhật:
+ * <ul>
+ *   <li>Đăng nhập, quên mật khẩu, làm mới phiên: mã {@value #MA_CAN_CAP_NHAT}
+ *       kèm lời nhắn cách cập nhật. App mới hiện hộp chắn có nút Cập nhật, app
+ *       cũ hiện nguyên văn lời nhắn ở màn đăng nhập. Làm mới phiên bị từ chối
+ *       (mã 4xx) thì app nào cũng tự đăng xuất.</li>
+ *   <li>Mọi yêu cầu khác (kể cả tải ảnh): mã 401. App coi là hết hạn phiên, đi
+ *       làm mới phiên, bị từ chối như trên rồi đăng xuất ngay — không phải đợi
+ *       phiên hết hạn (tới 1 giờ). Tải ảnh cũng chặn để app cũ không đẩy ảnh lên
+ *       rồi bỏ đó (ảnh mồ côi tốn dung lượng Cloudinary).</li>
+ * </ul>
  *
  * <p>App phát hành trước tháng 12/2026 không gửi số bản. Nhận ra chúng nhờ
  * User-Agent mặc định của Dart ({@code Dart/3.x (dart:io)}). Trình duyệt (web
@@ -41,12 +51,7 @@ import java.util.Map;
  * <p>Không chặn:
  * <ul>
  *   <li>{@code /auth/ping}: app dùng để thử có mạng không;</li>
- *   <li>{@code /auth/refresh}, {@code /auth/logout}: chặn thì app cũ coi là
- *       hết phiên và đăng xuất. Cập nhật xong phải nhớ lại mật khẩu, rắc rối
- *       hơn cần thiết;</li>
- *   <li>{@code /upload/}: app cũ nuốt lỗi tải ảnh và chỉ báo "không tải được
- *       ảnh", rồi giữ lượt chấm công để gửi lại mãi. Cho tải ảnh qua thì yêu cầu
- *       chấm công liền sau mới bị chặn và hiện đúng lời nhắn cập nhật;</li>
+ *   <li>{@code /auth/logout}: để app đăng xuất cho sạch (thu hồi phiên);</li>
  *   <li>WebSocket ({@code /ws}), không nằm dưới {@code /api/}.</li>
  * </ul>
  */
@@ -61,9 +66,13 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
 
     static final List<String> DUONG_BO_QUA = List.of(
             "/api/v1/auth/ping",
-            "/api/v1/auth/refresh",
-            "/api/v1/auth/logout",
-            "/api/v1/upload/");
+            "/api/v1/auth/logout");
+
+    /** Đường trả {@value #MA_CAN_CAP_NHAT} (hiện lời nhắn); đường khác trả 401 để app đăng xuất. */
+    static final List<String> DUONG_BAO_CAP_NHAT = List.of(
+            "/api/v1/auth/login",
+            "/api/v1/auth/quen-mat-khau",
+            "/api/v1/auth/refresh");
 
     private final int toiThieuAndroid;
     private final int toiThieuIos;
@@ -114,7 +123,9 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
         than.put("nenTang", chan.nenTang());
         than.put("soBuildToiThieu", chan.toiThieu());
         than.put("linkCapNhat", chan.link());
-        response.setStatus(MA_CAN_CAP_NHAT);
+        String duong = request.getRequestURI();
+        response.setStatus(DUONG_BAO_CAP_NHAT.stream().anyMatch(duong::startsWith)
+                ? MA_CAN_CAP_NHAT : HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         response.getWriter().write(json.writeValueAsString(than));
@@ -142,7 +153,7 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
                             + "- iPhone: mở app TestFlight, chọn Trí Long Land, bấm Cập nhật.\n"
                             + "- Android: tắt hẳn app rồi mở lại, bấm Cập nhật ở hộp hiện ra "
                             + "(hoặc tải tại " + linkAndroid + ").\n"
-                            + "Cập nhật xong vẫn giữ nguyên đăng nhập.");
+                            + "Cập nhật xong mở app và đăng nhập lại.");
         }
 
         int so;
@@ -156,12 +167,12 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
             case "android" -> toiThieuAndroid > 0 && so < toiThieuAndroid
                     ? new Chan("android", so, toiThieuAndroid, linkAndroid,
                     "Ứng dụng trên máy bạn đã cũ nên tạm dừng. Bấm Cập nhật để tải bản mới, "
-                            + "cài xong mở lại app là dùng bình thường, vẫn giữ nguyên đăng nhập.")
+                            + "cài xong mở app và đăng nhập lại.")
                     : null;
             case "ios" -> toiThieuIos > 0 && so < toiThieuIos
                     ? new Chan("ios", so, toiThieuIos, "itms-beta://",
                     "Ứng dụng trên máy bạn đã cũ nên tạm dừng. Mở app TestFlight, chọn Trí Long Land, "
-                            + "bấm Cập nhật, xong mở lại app là dùng bình thường.")
+                            + "bấm Cập nhật, xong mở app và đăng nhập lại.")
                     : null;
             // Nền tảng khác (bản web của app...) không có gì để cập nhật.
             default -> null;

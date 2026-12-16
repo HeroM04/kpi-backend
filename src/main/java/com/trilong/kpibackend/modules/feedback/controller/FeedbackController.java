@@ -30,7 +30,8 @@ public class FeedbackController {
 
     private final FeedbackService feedbackService;
 
-    @Operation(summary = "Nhân viên gửi feedback", description = "Lưu phản hồi dưới dạng UNREAD và broadcast tới Admin/HR.")
+    @Operation(summary = "Nhân viên gửi feedback", description = "Lưu phản hồi dưới dạng UNREAD và broadcast tới Admin/HR. "
+            + "Khiếu nại một bài cụ thể thì gửi thêm mucLoai + mucId (xem bản kèm ảnh).")
     @PostMapping
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> submitFeedback(
@@ -50,7 +51,9 @@ public class FeedbackController {
 
     @Operation(summary = "Nhân viên gửi góp ý kèm ảnh",
             description = "multipart/form-data: title, category, content, rating, isAnonymous và tối đa 5 file 'images' "
-                    + "(JPG/PNG/WebP). Ảnh lên Cloudinary như các phần khác, DB chỉ giữ link.")
+                    + "(JPG/PNG/WebP). Ảnh lên Cloudinary như các phần khác, DB chỉ giữ link. "
+                    + "Khiếu nại một bài cụ thể thì gửi thêm mucLoai (THUC_CHIEN, BAI_DANG, DAO_TAO, CHOT_CAN, "
+                    + "CHAM_CONG) và mucId — bài phải là của người gửi.")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<?> submitFeedbackWithImages(
@@ -60,8 +63,12 @@ public class FeedbackController {
             @RequestParam(required = false) String content,
             @RequestParam(required = false) Integer rating,
             @RequestParam(required = false) String isAnonymous,
+            @RequestParam(required = false) String mucLoai,
+            @RequestParam(required = false) String mucId,
             @RequestPart(value = "images", required = false) List<MultipartFile> images) {
         Map<String, Object> request = new HashMap<>();
+        request.put("mucLoai", mucLoai);
+        request.put("mucId", mucId);
         request.put("title", title);
         request.put("category", category);
         request.put("content", content);

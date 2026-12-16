@@ -71,6 +71,18 @@ public class Feedback {
     @Column(name = "image_urls", length = 2000)
     private String imageUrls;
 
+    /**
+     * Khiếu nại gửi từ hộp chi tiết của một bài cụ thể: loại bài (THUC_CHIEN,
+     * BAI_DANG, DAO_TAO, CHOT_CAN, CHAM_CONG — xem {@code MucKhieuNai}) và mã bài.
+     * Trang Góp ý hiện luôn bài đó để Nhân sự duyệt lại, khỏi phải đi tìm.
+     * Góp ý chung không gắn bài thì để trống.
+     */
+    @Column(name = "muc_loai", length = 20)
+    private String mucLoai;
+
+    @Column(name = "muc_id")
+    private Long mucId;
+
     @PrePersist
     public void prePersist() {
         if (this.status == null) this.status = "UNREAD";

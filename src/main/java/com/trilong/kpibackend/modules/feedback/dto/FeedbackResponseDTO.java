@@ -8,6 +8,7 @@ import lombok.NoArgsConstructor;
 import java.time.OffsetDateTime;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
 
 @Data
 @Builder
@@ -34,4 +35,15 @@ public class FeedbackResponseDTO {
     /** Link Cloudinary của ảnh đính kèm. Không có ảnh thì rỗng. */
     @Builder.Default
     private List<String> imageUrls = List.of();
+
+    /** Bài mà khiếu nại nhắm tới (THUC_CHIEN, BAI_DANG, DAO_TAO, CHOT_CAN, CHAM_CONG). */
+    private String mucLoai;
+    private Long mucId;
+
+    /**
+     * Tóm tắt bài đó lúc này: tenLoai, trangThai, lyDoTuChoi, guiLuc, noiDung,
+     * anh, link, thongTin (chấm công thêm chiTinhCong). Null nếu không gắn bài
+     * hoặc bài đã bị xóa.
+     */
+    private Map<String, Object> muc;
 }

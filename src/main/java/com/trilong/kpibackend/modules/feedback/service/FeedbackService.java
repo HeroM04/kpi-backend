@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Slf4j
 @Service
@@ -35,11 +36,15 @@ public class FeedbackService {
     private final UserRepository userRepository;
     private final SimpMessagingTemplate messagingTemplate;
     private final CloudinaryService cloudinary;
+    private final MucKhieuNai mucKhieuNai;
+
+    /** Nhóm góp ý của khiếu nại gắn bài khi app không ghi nhóm. */
+    static final String NHOM_KHIEU_NAI = "Khiếu nại điểm KPI";
 
     /** Góp ý không kèm ảnh (app cũ gửi JSON). */
     @Transactional
     public FeedbackResponseDTO createAndBroadcastFeedback(Long senderId, Map<String, Object> request) {
-        return luuVaPhat(senderId, request, List.of());
+        return luuVaPhat(senderId, request, List.of(), kiemTraMuc(senderId, request));
     }
 
     /**
@@ -57,12 +62,15 @@ public class FeedbackService {
             throw new IllegalArgumentException("Tối đa " + TOI_DA_ANH + " ảnh cho một góp ý.");
         }
 
+        // Bài khiếu nại sai / không phải của mình thì báo ngay, chưa đưa ảnh nào lên
+        Map<String, Object> muc = kiemTraMuc(senderId, request);
+
         List<String> link = new ArrayList<>();
         try {
             for (MultipartFile f : coNoiDung) {
                 link.add(cloudinary.uploadImage(f));
             }
-            return luuVaPhat(senderId, request, link);
+            return luuVaPhat(senderId, request, link, muc);
         } catch (RuntimeException | java.io.IOException e) {
             xoaAnh(link);
             throw e;
@@ -77,13 +85,36 @@ public class FeedbackService {
         }
     }
 
-    private FeedbackResponseDTO luuVaPhat(Long senderId, Map<String, Object> request, List<String> linkAnh) {
+    /**
+     * Khiếu nại gửi từ hộp chi tiết một bài: kiểm tra bài có thật và đúng là bài
+     * của người gửi. Trả tóm tắt bài, hoặc null nếu là góp ý chung không gắn bài.
+     */
+    Map<String, Object> kiemTraMuc(Long senderId, Map<String, Object> request) {
+        String loai = MucKhieuNai.chuanLoai(request.get("mucLoai"));
+        Long ma = MucKhieuNai.chuanMa(request.get("mucId"));
+        if (loai == null && ma == null) return null;
+        if (loai == null || ma == null) {
+            throw new IllegalArgumentException("Khiếu nại gắn bài phải có cả loại bài và mã bài.");
+        }
+        Map<String, Object> muc = mucKhieuNai.tomTat(loai, ma);
+        if (muc == null || !Objects.equals(muc.get("chuId"), senderId)) {
+            throw new IllegalArgumentException("Không tìm thấy bài này trong lịch sử của bạn. Tải lại lịch sử rồi thử lại.");
+        }
+        return muc;
+    }
+
+    private FeedbackResponseDTO luuVaPhat(Long senderId, Map<String, Object> request, List<String> linkAnh,
+                                          Map<String, Object> muc) {
         String title = (String) request.get("title");
         String category = (String) request.get("category");
         Integer rating = request.get("rating") != null ? Integer.valueOf(request.get("rating").toString()) : 5;
 
+        if (muc != null && (category == null || category.isBlank())) {
+            category = NHOM_KHIEU_NAI;
+        }
         if (title == null || title.trim().isEmpty()) {
-            title = category != null ? category : "Góp ý từ nhân viên";
+            title = muc != null ? MucKhieuNai.tieuDeMacDinh(muc)
+                    : category != null ? category : "Góp ý từ nhân viên";
         }
 
         // Nhận cả "content" lẫn "message"
@@ -106,16 +137,19 @@ public class FeedbackService {
                 .targetId(request.get("targetId") != null ? Long.valueOf(request.get("targetId").toString()) : null)
                 .content(content)
                 .status("UNREAD")
-                .isAnonymous(laDung(request.get("isAnonymous")))
+                // Khiếu nại một bài thì Nhân sự phải biết bài của ai — không ẩn danh
+                .isAnonymous(muc == null && laDung(request.get("isAnonymous")))
                 .title(title)
                 .category(category)
                 .rating(rating)
                 .imageUrls(ghepLink(linkAnh))
+                .mucLoai(muc == null ? null : (String) muc.get("loai"))
+                .mucId(muc == null ? null : (Long) muc.get("id"))
                 .build();
 
         Feedback savedFeedback = feedbackRepository.saveAndFlush(feedback);
         try { messagingTemplate.convertAndSend("/topic/admin/requests", (Object) Map.of("type", "FEEDBACK", "message", "Co y kien/gop y moi tu nhan su!")); } catch (Exception e) {}
-        FeedbackResponseDTO responseDTO = mapToDTO(savedFeedback);
+        FeedbackResponseDTO responseDTO = mapToDTO(savedFeedback, muc);
 
         // Phát thời gian thực cho màn hình quản lý góp ý
         Map<String, Object> payload = Map.of(
@@ -142,8 +176,16 @@ public class FeedbackService {
 
     @Transactional(readOnly = true)
     public List<FeedbackResponseDTO> getAllFeedbacks() {
-        List<Feedback> list = feedbackRepository.findAll();
-        return list.stream().map(this::mapToDTO).toList();
+        return kemBai(feedbackRepository.findAll());
+    }
+
+    /** Đổi sang DTO kèm tóm tắt bài được khiếu nại — mỗi loại bài một câu truy vấn. */
+    private List<FeedbackResponseDTO> kemBai(List<Feedback> list) {
+        Map<String, Map<String, Object>> bai = mucKhieuNai == null ? Map.of() : mucKhieuNai.tomTatCho(list);
+        return list.stream()
+                .map(f -> mapToDTO(f, f.getMucLoai() == null ? null
+                        : bai.get(MucKhieuNai.khoa(f.getMucLoai(), f.getMucId()))))
+                .toList();
     }
 
     @Transactional
@@ -177,6 +219,12 @@ public class FeedbackService {
     }
 
     public FeedbackResponseDTO mapToDTO(Feedback f) {
+        Map<String, Object> muc = f.getMucLoai() == null || mucKhieuNai == null ? null
+                : mucKhieuNai.tomTat(f.getMucLoai(), f.getMucId());
+        return mapToDTO(f, muc);
+    }
+
+    private FeedbackResponseDTO mapToDTO(Feedback f, Map<String, Object> muc) {
         String senderName = null;
         if (!f.isAnonymous() && f.getSenderId() != null) {
             senderName = userRepository.findById(f.getSenderId())
@@ -202,14 +250,16 @@ public class FeedbackService {
                 .resolvedById(f.getResolvedBy() != null ? f.getResolvedBy().getId() : null)
                 .resolvedByFullName(f.getResolvedBy() != null ? f.getResolvedBy().getFullName() : null)
                 .imageUrls(tachLink(f.getImageUrls()))
+                .mucLoai(f.getMucLoai())
+                .mucId(f.getMucId())
+                .muc(muc)
                 .build();
     }
 
     /** Góp ý của chính người đang đăng nhập. */
     @Transactional(readOnly = true)
     public List<FeedbackResponseDTO> getFeedbacksBySender(Long senderId) {
-        List<Feedback> list = feedbackRepository.findBySenderIdOrderByCreatedAtDesc(senderId);
-        return list.stream().map(this::mapToDTO).toList();
+        return kemBai(feedbackRepository.findBySenderIdOrderByCreatedAtDesc(senderId));
     }
 
     @Transactional(readOnly = true)

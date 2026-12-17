@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
@@ -53,6 +54,10 @@ import java.util.Map;
  * bản cũ này hiện nguyên văn lời nhắn máy chủ gửi về khi gặp lỗi 4xx, nên dù
  * chưa có màn hình cập nhật, nhân viên vẫn đọc được "app đã cũ, cập nhật thế nào".
  *
+ * <p><b>Android tự nâng mức</b> theo bản mới nhất đã phát hành trên GitHub
+ * Releases ({@link BanAndroidMoiNhat}, từ 17/12/2026): build Android xong là bản
+ * cũ hơn bị yêu cầu cập nhật. Mức trong cấu hình là mức sàn. iPhone đặt tay.
+ *
  * <p><b>Mặc định tắt</b> (mức tối thiểu = 0). Bật bằng biến môi trường trên
  * Render: {@code APP_BUILD_TOI_THIEU_ANDROID}, {@code APP_BUILD_TOI_THIEU_IOS}.
  * Đặt một trong hai số lớn hơn 0 thì app chưa gửi số bản bị chặn ở cả hai nền
@@ -87,18 +92,28 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
             "/api/v1/auth/refresh");
 
     private final int toiThieuAndroid;
+    /** Bản Android mới nhất đã phát hành (null: chỉ dùng mức cấu hình — trong test). */
+    private final BanAndroidMoiNhat banAndroidMoiNhat;
     private final int toiThieuIos;
     private final String linkAndroid;
     private final ObjectMapper json = new ObjectMapper();
 
+    /** Chỉ dùng mức cấu hình, không theo bản Android mới nhất (test). */
+    PhienBanAppFilter(int toiThieuAndroid, int toiThieuIos, String linkAndroid) {
+        this(toiThieuAndroid, toiThieuIos, linkAndroid, null);
+    }
+
+    @Autowired
     public PhienBanAppFilter(
             @Value("${app.cap-nhat-app.build-toi-thieu-android:0}") int toiThieuAndroid,
             @Value("${app.cap-nhat-app.build-toi-thieu-ios:0}") int toiThieuIos,
             @Value("${app.cap-nhat-app.link-android:https://github.com/HeroM04/kpi-trilong-app/releases/latest}")
-            String linkAndroid) {
+            String linkAndroid,
+            BanAndroidMoiNhat banAndroidMoiNhat) {
         this.toiThieuAndroid = Math.max(0, toiThieuAndroid);
         this.toiThieuIos = Math.max(0, toiThieuIos);
         this.linkAndroid = linkAndroid;
+        this.banAndroidMoiNhat = banAndroidMoiNhat;
         if (dangBat()) {
             log.info("[Cập nhật app] Đang chặn app cũ: Android dưới bản {}, iPhone dưới bản {}",
                     this.toiThieuAndroid, this.toiThieuIos);
@@ -106,7 +121,12 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
     }
 
     boolean dangBat() {
-        return toiThieuAndroid > 0 || toiThieuIos > 0;
+        return toiThieuAndroid() > 0 || toiThieuIos > 0;
+    }
+
+    /** Mức Android đang áp: cao hơn giữa mức cấu hình và bản mới nhất đã phát hành. */
+    int toiThieuAndroid() {
+        return Math.max(toiThieuAndroid, banAndroidMoiNhat == null ? 0 : banAndroidMoiNhat.soBuild());
     }
 
     @Override
@@ -170,7 +190,7 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
             // Không có số bản: hoặc là app cũ (Dart), hoặc không phải app (web...).
             boolean laAppCu = userAgent != null && userAgent.startsWith("Dart/");
             if (!laAppCu) return null;
-            return new Chan("khong-ro", 0, Math.max(toiThieuAndroid, toiThieuIos), linkAndroid,
+            return new Chan("khong-ro", 0, Math.max(toiThieuAndroid(), toiThieuIos), linkAndroid,
                     "Bạn cần cập nhật bản mới để đăng nhập.\n"
                             + "- iPhone: mở app TestFlight, chọn Trí Long Land, bấm Cập nhật.\n"
                             + "- Android: tắt hẳn app rồi mở lại, bấm Cập nhật ở hộp hiện ra "
@@ -188,8 +208,8 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
         String dau = luocDangNhap ? "Bạn cần cập nhật bản mới để đăng nhập. "
                 : "Bạn cần cập nhật bản mới để tiếp tục dùng app. ";
         return switch (nt) {
-            case "android" -> toiThieuAndroid > 0 && so < toiThieuAndroid
-                    ? new Chan("android", so, toiThieuAndroid, linkAndroid,
+            case "android" -> toiThieuAndroid() > 0 && so < toiThieuAndroid()
+                    ? new Chan("android", so, toiThieuAndroid(), linkAndroid,
                     dau + "Bấm Cập nhật để tải bản mới, cài xong mở lại app.")
                     : null;
             case "ios" -> toiThieuIos > 0 && so < toiThieuIos

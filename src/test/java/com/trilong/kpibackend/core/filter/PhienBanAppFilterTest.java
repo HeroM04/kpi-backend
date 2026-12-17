@@ -72,11 +72,11 @@ class PhienBanAppFilterTest {
     void motNenTang() throws Exception {
         PhienBanAppFilter chiIos = new PhienBanAppFilter(0, 160, "https://x/app");
         assertThat(chay(chiIos, "GET", "/api/v1/kpi-scores", "5", "android", DART).getStatus()).isEqualTo(200);
-        assertThat(chay(chiIos, "GET", "/api/v1/kpi-scores", "5", "ios", DART).getStatus()).isEqualTo(401);
+        assertThat(chay(chiIos, "GET", "/api/v1/kpi-scores", "5", "ios", DART).getStatus()).isEqualTo(426);
     }
 
     @Test
-    @DisplayName("Bật: app cũ bị đăng xuất ngay — yêu cầu thường nhận 401, làm mới phiên nhận 426")
+    @DisplayName("Bật: app trước 1.3.0 (không gửi số bản) bị đăng xuất ngay — yêu cầu thường nhận 401, làm mới phiên nhận 426")
     void dangXuatAppCu() throws Exception {
         // Yêu cầu thường (kể cả tải ảnh, xem hồ sơ): 401 → app đi làm mới phiên
         for (String duong : new String[]{"/api/v1/attendance/checkin", "/api/v1/upload/image",
@@ -86,7 +86,6 @@ class PhienBanAppFilterTest {
             assertThat(res.getContentAsString(java.nio.charset.StandardCharsets.UTF_8))
                     .as(duong).contains("CAN_CAP_NHAT_APP");
         }
-        assertThat(chay(bat, "GET", "/api/v1/kpi-scores", "39", "android", DART).getStatus()).isEqualTo(401);
         // Làm mới phiên bị từ chối (4xx) → app tự đăng xuất; đăng nhập lại cũng bị chặn
         assertThat(chay(bat, "POST", "/api/v1/auth/refresh", null, null, DART).getStatus()).isEqualTo(426);
         assertThat(chay(bat, "POST", "/api/v1/auth/refresh", "39", "android", DART).getStatus()).isEqualTo(426);
@@ -100,7 +99,31 @@ class PhienBanAppFilterTest {
     }
 
     @Test
-    @DisplayName("Bật: ping, đăng xuất, WebSocket, OPTIONS luôn cho qua")
+    @DisplayName("Bật: app từ 1.3.0 (có số bản) nhận 426 ở MỌI yêu cầu, kể cả ping lúc mở app → hiện ngay hộp Cập nhật, không bị đăng xuất")
+    void appCoSoBanHienHopNgay() throws Exception {
+        for (String[] app : new String[][]{{"39", "android"}, {"159", "ios"}}) {
+            for (String duong : new String[]{"/api/v1/auth/ping", "/api/v1/auth/me", "/api/v1/attendance/checkin",
+                    "/api/v1/upload/image", "/api/v1/kpi-scores", "/api/v1/auth/refresh", "/api/v1/auth/login"}) {
+                assertThat(chay(bat, "POST", duong, app[0], app[1], DART).getStatus())
+                        .as(app[1] + " " + duong).isEqualTo(426);
+            }
+            // Đang dùng app (không phải đăng nhập): nói "tiếp tục dùng app", không bảo đăng nhập lại
+            String than = chay(bat, "GET", "/api/v1/auth/ping", app[0], app[1], DART)
+                    .getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+            assertThat(than).contains("\"message\":\"Bạn cần cập nhật bản mới để tiếp tục dùng app.")
+                    .doesNotContain("đăng nhập lại");
+            // Đăng xuất vẫn cho qua
+            assertThat(chay(bat, "POST", "/api/v1/auth/logout", app[0], app[1], DART).getStatus()).isEqualTo(200);
+        }
+        assertThat(chay(bat, "GET", "/api/v1/auth/ping", "159", "ios", DART)
+                .getContentAsString(java.nio.charset.StandardCharsets.UTF_8)).contains("TestFlight");
+        // Bản đủ mới: ping và mọi thứ khác cho qua
+        assertThat(chay(bat, "GET", "/api/v1/auth/ping", "40", "android", DART).getStatus()).isEqualTo(200);
+        assertThat(chay(bat, "GET", "/api/v1/auth/ping", "160", "ios", DART).getStatus()).isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("Bật: ping không kèm số bản, đăng xuất, WebSocket, OPTIONS luôn cho qua")
     void duongBoQua() throws Exception {
         for (String duong : new String[]{"/api/v1/auth/ping", "/api/v1/auth/logout", "/api/v1/auth/logout-all",
                 "/ws/info", "/ws-feedbacks/abc"}) {

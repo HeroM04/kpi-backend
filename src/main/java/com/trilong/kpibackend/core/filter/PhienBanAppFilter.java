@@ -25,7 +25,17 @@ import java.util.Map;
  * <p>Nhắc nhân viên cập nhật app thì phần lớn không làm, tới khi bị chặn mới
  * làm. Bộ lọc này là cái chặn đó: app gửi kèm số bản của nó (đầu
  * {@value #DAU_SO_BUILD} và {@value #DAU_NEN_TANG}), bản nhỏ hơn mức tối thiểu
- * thì bị <b>đăng xuất và không đăng nhập lại được</b> cho tới khi cập nhật:
+ * thì bị chặn cho tới khi cập nhật.
+ *
+ * <p><b>App từ 1.3.0 (có gửi số bản, hiểu mã {@value #MA_CAN_CAP_NHAT})</b>: mọi
+ * yêu cầu, kể cả {@code /auth/ping} app gọi ngay lúc mở, đều nhận mã
+ * {@value #MA_CAN_CAP_NHAT}. App hiện ngay hộp chắn "Cần cập nhật ứng dụng" không
+ * đóng được, chỉ có nút Cập nhật (Android tải và cài ngay trong app, iPhone mở
+ * TestFlight) — đang đăng nhập hay chưa đều vậy, mở app là thấy. Không đăng xuất:
+ * cập nhật xong mở lại là dùng tiếp, lượt chấm công/báo cáo chưa gửi vẫn còn.
+ *
+ * <p><b>App trước 1.3.0 (không gửi số bản)</b> không có hộp đó, nên bị
+ * <b>đăng xuất và không đăng nhập lại được</b> cho tới khi cập nhật:
  * <ul>
  *   <li>Đăng nhập, quên mật khẩu, làm mới phiên: mã {@value #MA_CAN_CAP_NHAT}
  *       kèm lời nhắn cách cập nhật. App mới hiện hộp chắn có nút Cập nhật, app
@@ -50,7 +60,8 @@ import java.util.Map;
  *
  * <p>Không chặn:
  * <ul>
- *   <li>{@code /auth/ping}: app dùng để thử có mạng không;</li>
+ *   <li>{@code /auth/ping} không kèm số bản: app (cả bản mới, ở màn Thực chiến)
+ *       dùng để thử có mạng không;</li>
  *   <li>{@code /auth/logout}: để app đăng xuất cho sạch (thu hồi phiên);</li>
  *   <li>WebSocket ({@code /ws}), không nằm dưới {@code /api/}.</li>
  * </ul>
@@ -64,9 +75,10 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
     public static final String DAU_NEN_TANG = "X-App-Platform";
     public static final int MA_CAN_CAP_NHAT = 426;
 
-    static final List<String> DUONG_BO_QUA = List.of(
-            "/api/v1/auth/ping",
-            "/api/v1/auth/logout");
+    static final List<String> DUONG_BO_QUA = List.of("/api/v1/auth/logout");
+
+    /** Không kèm số bản thì cho qua (thử mạng); app từ 1.3.0 gọi kèm số bản lúc mở app thì xét. */
+    static final String DUONG_PING = "/api/v1/auth/ping";
 
     /** Đường trả {@value #MA_CAN_CAP_NHAT} (hiện lời nhắn); đường khác trả 401 để app đăng xuất. */
     static final List<String> DUONG_BAO_CAP_NHAT = List.of(
@@ -108,8 +120,12 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
                                     FilterChain chain) throws ServletException, IOException {
-        Chan chan = xet(request.getHeader(DAU_SO_BUILD), request.getHeader(DAU_NEN_TANG),
-                request.getHeader("User-Agent"));
+        String duong = request.getRequestURI();
+        String soBuild = request.getHeader(DAU_SO_BUILD);
+        boolean coSoBan = soBuild != null && !soBuild.isBlank();
+        Chan chan = !coSoBan && duong.startsWith(DUONG_PING) ? null
+                : xet(soBuild, request.getHeader(DAU_NEN_TANG), request.getHeader("User-Agent"),
+                        DUONG_BAO_CAP_NHAT.stream().anyMatch(duong::startsWith));
         if (chan == null) {
             chain.doFilter(request, response);
             return;
@@ -123,8 +139,9 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
         than.put("nenTang", chan.nenTang());
         than.put("soBuildToiThieu", chan.toiThieu());
         than.put("linkCapNhat", chan.link());
-        String duong = request.getRequestURI();
-        response.setStatus(DUONG_BAO_CAP_NHAT.stream().anyMatch(duong::startsWith)
+        // App có số bản hiện hộp chắn khi gặp 426. App cũ không có hộp: yêu cầu
+        // thường nhận 401 để bị đăng xuất, đăng nhập/làm mới phiên nhận 426.
+        response.setStatus(coSoBan || DUONG_BAO_CAP_NHAT.stream().anyMatch(duong::startsWith)
                 ? MA_CAN_CAP_NHAT : HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
@@ -142,6 +159,11 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
      * @param userAgent User-Agent của yêu cầu
      */
     Chan xet(String soBuild, String nenTang, String userAgent) {
+        return xet(soBuild, nenTang, userAgent, true);
+    }
+
+    /** @param luocDangNhap đang đăng nhập / làm mới phiên / quên mật khẩu (lời nhắn nói "để đăng nhập") */
+    Chan xet(String soBuild, String nenTang, String userAgent, boolean luocDangNhap) {
         if (!dangBat()) return null;
 
         if (soBuild == null || soBuild.isBlank()) {
@@ -163,16 +185,16 @@ public class PhienBanAppFilter extends OncePerRequestFilter {
             so = 0;
         }
         String nt = nenTang == null ? "" : nenTang.trim().toLowerCase(Locale.ROOT);
+        String dau = luocDangNhap ? "Bạn cần cập nhật bản mới để đăng nhập. "
+                : "Bạn cần cập nhật bản mới để tiếp tục dùng app. ";
         return switch (nt) {
             case "android" -> toiThieuAndroid > 0 && so < toiThieuAndroid
                     ? new Chan("android", so, toiThieuAndroid, linkAndroid,
-                    "Bạn cần cập nhật bản mới để đăng nhập. Bấm Cập nhật để tải bản mới, "
-                            + "cài xong mở app và đăng nhập lại.")
+                    dau + "Bấm Cập nhật để tải bản mới, cài xong mở lại app.")
                     : null;
             case "ios" -> toiThieuIos > 0 && so < toiThieuIos
                     ? new Chan("ios", so, toiThieuIos, "itms-beta://",
-                    "Bạn cần cập nhật bản mới để đăng nhập. Mở app TestFlight, chọn Trí Long Land, "
-                            + "bấm Cập nhật, xong mở app và đăng nhập lại.")
+                    dau + "Bấm Mở TestFlight, chọn Trí Long Land, bấm Cập nhật, xong mở lại app.")
                     : null;
             // Nền tảng khác (bản web của app...) không có gì để cập nhật.
             default -> null;

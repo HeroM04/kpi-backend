@@ -86,7 +86,7 @@ class FeedbackAnhTest {
     }
 
     @Test
-    @DisplayName("Ảnh thứ hai lỗi → xóa ảnh thứ nhất đã lên Cloudinary, không lưu góp ý dở dang")
+    @DisplayName("Ảnh thứ hai lỗi → xóa ảnh thứ nhất đã tải lên, không lưu góp ý dở dang")
     void loiGiuaChungDonAnh() throws Exception {
         when(cloudinary.uploadImage(any()))
                 .thenReturn(GOC + "dau.jpg")
@@ -94,7 +94,7 @@ class FeedbackAnhTest {
 
         assertThatThrownBy(() -> service.createWithImages(7L, noiDung(), List.of(anh(), anh())))
                 .hasMessageContaining("file ảnh");
-        verify(cloudinary).deleteImage("kpi-system/dau");
+        verify(cloudinary).xoaTheoUrl(GOC + "dau.jpg");
         verify(feedbackRepository, never()).saveAndFlush(any());
     }
 
@@ -137,7 +137,7 @@ class FeedbackAnhTest {
     }
 
     @Test
-    @DisplayName("Xóa góp ý → xóa luôn ảnh trên Cloudinary")
+    @DisplayName("Xóa góp ý → xóa luôn ảnh (Cloudinary hay R2)")
     void xoaGopYXoaAnh() {
         Feedback f = Feedback.builder().id(90L).content("x").targetType("COMPANY")
                 .imageUrls(GOC + "a.jpg," + GOC + "b.webp").build();
@@ -146,8 +146,8 @@ class FeedbackAnhTest {
         service.deleteFeedback(90L);
 
         verify(feedbackRepository).delete(f);
-        verify(cloudinary).deleteImage("kpi-system/a");
-        verify(cloudinary).deleteImage("kpi-system/b");
+        verify(cloudinary).xoaTheoUrl(GOC + "a.jpg");
+        verify(cloudinary).xoaTheoUrl(GOC + "b.webp");
     }
 
     @Test

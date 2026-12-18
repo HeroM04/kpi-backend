@@ -77,11 +77,10 @@ public class FeedbackService {
         }
     }
 
-    /** Xóa ảnh trên Cloudinary theo link; lỗi thì bỏ qua (CloudinaryService tự ghi log). */
+    /** Xóa ảnh (R2 hay Cloudinary) theo link; lỗi thì bỏ qua (CloudinaryService tự ghi log). */
     private void xoaAnh(List<String> link) {
         for (String url : link) {
-            String publicId = CloudinaryService.publicIdTuUrl(url);
-            if (publicId != null) cloudinary.deleteImage(publicId);
+            cloudinary.xoaTheoUrl(url);
         }
     }
 

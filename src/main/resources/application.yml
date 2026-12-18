@@ -70,6 +70,17 @@ cloudinary:
   api-key: ${CLOUDINARY_API_KEY:}
   api-secret: ${CLOUDINARY_API_SECRET:}
 
+# Cloudflare R2 — kho ảnh MỚI từ 12/2026 (Cloudinary gói Free vượt credit).
+# Đủ cả 5 biến thì ảnh mới lên R2, thiếu một biến thì vẫn lên Cloudinary như cũ.
+# R2_PUBLIC_URL: tên miền công khai gắn với bucket, ví dụ https://anh.trilongland.vn
+# KHÔNG ghi khóa vào đây — đặt trong Environment trên Render.
+r2:
+  account-id: ${R2_ACCOUNT_ID:}
+  access-key-id: ${R2_ACCESS_KEY_ID:}
+  secret-access-key: ${R2_SECRET_ACCESS_KEY:}
+  bucket: ${R2_BUCKET:}
+  public-url: ${R2_PUBLIC_URL:}
+
 # Firebase — gửi thông báo đẩy tới điện thoại.
 # Nạp NỘI DUNG tệp service account JSON (không phải đường dẫn) qua biến môi
 # trường FIREBASE_SERVICE_ACCOUNT. Để trống thì thông báo đẩy tắt, hệ thống vẫn

@@ -34,6 +34,10 @@ import java.util.regex.Pattern;
  * trong hơn một tháng, nhiều báo cáo thực chiến thành "không có ảnh").
  *
  * <p>Hàm {@link #deleteImage(String)} để xoá ảnh cũ theo public_id khi cần thay thế.
+ *
+ * <p>18/12/2026: đã cấu hình Cloudflare R2 ({@link KhoAnhR2}) thì ảnh mới lưu lên R2
+ * (nén và làm bản thu nhỏ y như trên), Cloudinary chỉ còn ảnh cũ. R2 lỗi thì tự
+ * chuyển sang Cloudinary — chấm công không hỏng vì kho ảnh.
  */
 @Service
 @RequiredArgsConstructor
@@ -41,6 +45,7 @@ import java.util.regex.Pattern;
 public class CloudinaryService {
 
     private final Cloudinary cloudinary;
+    private final KhoAnhR2 r2;
 
     /**
      * Upload một file ảnh lên Cloudinary.
@@ -115,6 +120,15 @@ public class CloudinaryService {
         // Không làm / không tải được thì ảnh gốc giữ tên cũ, web và app xin Cloudinary
         // thu nhỏ như trước — chấm công không bao giờ hỏng vì bản thu nhỏ.
         byte[] thuNho = ThuNhoAnh.anhVuong(duLieu, ThuNhoAnh.CANH_THU_NHO);
+
+        if (r2.batBat()) {
+            try {
+                return taiLenR2(publicId, duLieu, thuNho, contentType);
+            } catch (RuntimeException e) {
+                log.error("[R2] Không tải được ảnh lên R2, chuyển sang Cloudinary: {}", e.getMessage());
+            }
+        }
+
         if (thuNho != null) {
             try {
                 cloudinary.uploader().upload(thuNho, ObjectUtils.asMap(
@@ -166,6 +180,72 @@ public class CloudinaryService {
         int cham = sau.lastIndexOf('.');
         if (cham > sau.lastIndexOf('/')) sau = sau.substring(0, cham);
         return sau.isEmpty() ? null : sau;
+    }
+
+    /**
+     * Lưu lên R2: bản thu nhỏ trước, rồi ảnh gốc {@code <tên>_g.<đuôi>} — có "_g" là có "_t".
+     * Không làm được bản thu nhỏ (ảnh HEIC, WebP… máy chủ không đọc được) thì ảnh gốc
+     * giữ tên trơn, web và app hiện thẳng ảnh gốc.
+     */
+    private String taiLenR2(String ten, byte[] duLieu, byte[] thuNho, String contentType) {
+        String duoi = duoiAnh(duLieu, contentType);
+        String goc = ten;
+        if (thuNho != null) {
+            r2.tai(ten + DUOI_THU_NHO + ".jpg", thuNho, "image/jpeg");
+            goc += DUOI_CO_THU_NHO;
+        }
+        String url = r2.tai(goc + "." + duoi, duLieu, loaiNoiDung(duoi, contentType));
+        log.info("[R2] Upload thành công: {}", url);
+        return url;
+    }
+
+    /** Đuôi file theo mấy byte đầu (máy chủ thường đã đổi sang JPEG); không nhận ra thì theo loại app gửi. */
+    static String duoiAnh(byte[] b, String contentType) {
+        if (b != null && b.length > 3) {
+            if ((b[0] & 0xFF) == 0xFF && (b[1] & 0xFF) == 0xD8) return "jpg";
+            if ((b[0] & 0xFF) == 0x89 && b[1] == 'P' && b[2] == 'N' && b[3] == 'G') return "png";
+            if (b[0] == 'G' && b[1] == 'I' && b[2] == 'F') return "gif";
+            if (b.length > 11 && b[0] == 'R' && b[1] == 'I' && b[2] == 'F' && b[3] == 'F'
+                    && b[8] == 'W' && b[9] == 'E' && b[10] == 'B' && b[11] == 'P') return "webp";
+        }
+        if (contentType != null) {
+            String loai = contentType.toLowerCase(java.util.Locale.ROOT);
+            if (loai.contains("heic")) return "heic";
+            if (loai.contains("heif")) return "heif";
+            if (loai.contains("webp")) return "webp";
+            if (loai.contains("png")) return "png";
+            if (loai.contains("gif")) return "gif";
+        }
+        return "jpg";
+    }
+
+    private static String loaiNoiDung(String duoi, String contentType) {
+        return switch (duoi) {
+            case "jpg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "gif" -> "image/gif";
+            case "webp" -> "image/webp";
+            default -> contentType != null && contentType.startsWith("image/") ? contentType : "image/" + duoi;
+        };
+    }
+
+    /**
+     * Xóa ảnh theo link, ảnh trên R2 hay Cloudinary đều được; ảnh gốc "_g" thì xóa luôn
+     * bản thu nhỏ. Link lạ thì bỏ qua.
+     */
+    public void xoaTheoUrl(String url) {
+        String khoa = r2.khoaTuUrl(url);
+        if (khoa != null) {
+            r2.xoa(khoa);
+            int cham = khoa.lastIndexOf('.');
+            String ten = cham > 0 ? khoa.substring(0, cham) : khoa;
+            if (ten.endsWith(DUOI_CO_THU_NHO)) {
+                r2.xoa(ten.substring(0, ten.length() - DUOI_CO_THU_NHO.length()) + DUOI_THU_NHO + ".jpg");
+            }
+            return;
+        }
+        String publicId = publicIdTuUrl(url);
+        if (publicId != null) deleteImage(publicId);
     }
 
     /** Xóa ảnh; ảnh gốc có bản thu nhỏ tự làm thì xóa luôn bản thu nhỏ. */

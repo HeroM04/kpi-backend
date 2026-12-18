@@ -107,8 +107,16 @@ public class KpiLedgerService {
 
         for (KpiLedgerEntry e : banGhi) {
             int thuc = e.getEffectivePoints() == null ? 0 : e.getEffectivePoints();
-            if (thuc > 0) tongCong += thuc;
-            else tongTru += thuc;
+            if (laKhoanHoan(e.getReason())) {
+                // Hoàn / thu lại một khoản đã ghi: bù vào đúng bên của khoản gốc,
+                // để duyệt lại thì ô "trừ" giảm đi chứ không phải ô "cộng" tăng lên
+                if (thuc > 0) tongTru += thuc;
+                else tongCong += thuc;
+            } else if (thuc > 0) {
+                tongCong += thuc;
+            } else {
+                tongTru += thuc;
+            }
             theoNhom.merge(e.getCategory(), thuc, Integer::sum);
 
             Map<String, Object> item = new LinkedHashMap<>();
@@ -123,6 +131,16 @@ public class KpiLedgerService {
             item.put("occurredAt", e.getOccurredAt());
             item.put("createdAt", e.getCreatedAt());
             items.add(item);
+        }
+
+        // Khoản gốc nằm ngoài kỳ này thì phần hoàn dư chuyển sang bên kia — tổng ròng giữ nguyên
+        if (tongTru > 0) {
+            tongCong += tongTru;
+            tongTru = 0;
+        }
+        if (tongCong < 0) {
+            tongTru += tongCong;
+            tongCong = 0;
         }
 
         List<Map<String, Object>> nhom = new ArrayList<>();
@@ -151,6 +169,38 @@ public class KpiLedgerService {
         kq.put("byCategory", nhom);
         kq.put("items", items);
         return kq;
+    }
+
+    /** Câu mở đầu của các dòng hoàn lại / thu lại một khoản đã ghi trước đó. */
+    private static final List<String> DAU_KHOAN_HOAN = List.of(
+            "Hoàn điểm",                            // vắng, nghỉ có phép, đi muộn / vắng thứ Bảy, ngày lễ
+            "Hoàn lại điểm",                        // đơn nghỉ (bản cũ)
+            "Trả lại điểm",                         // đào tạo tuần chấm sớm
+            "Thu lại điểm",                         // tăng ca, đúng giờ thứ Bảy
+            "Thu hồi điểm",                         // đào tạo tuần cộng sớm
+            "Thiếu buổi đào tạo bắt buộc",          // thu hồi điểm đào tạo tuần
+            "Đã gửi đơn xin vắng",                  // hoàn vắng khi gửi đơn (bản cũ)
+            "Admin thu hồi duyệt",
+            "Admin gỡ duyệt",
+            "Admin đổi loại",
+            "Admin từ chối",                        // từ chối khoản đã duyệt / đã tự cộng
+            "Admin xóa",                            // xóa báo cáo, xóa bản ghi đã có điểm
+            "Admin chỉ tính công",                  // phần chênh khi đổi điểm một lượt vào
+            "Admin bỏ chỉ tính công",
+            "Admin sửa giờ chấm công: gỡ khoản");
+
+    /**
+     * Dòng này có phải khoản hoàn / thu lại một khoản đã ghi trước đó không
+     * (duyệt lại, thu hồi duyệt, sửa giờ, gỡ duyệt…). Khoản hoàn ghi cùng mốc
+     * với khoản gốc nên nằm cùng tuần, cùng tháng.
+     */
+    static boolean laKhoanHoan(String lyDo) {
+        if (lyDo == null) return false;
+        for (String dau : DAU_KHOAN_HOAN) {
+            if (lyDo.startsWith(dau)) return true;
+        }
+        // "Báo cáo đào tạo 1-1 “…” chuyển về chờ Admin duyệt — hoàn lại 5đ đã tự cộng"
+        return lyDo.contains("— hoàn lại");
     }
 
     /** Số khoản điểm phát sinh từ lần mở màn hình Thông báo gần nhất. */

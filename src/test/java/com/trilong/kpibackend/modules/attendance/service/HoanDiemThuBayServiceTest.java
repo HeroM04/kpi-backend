@@ -130,6 +130,20 @@ class HoanDiemThuBayServiceTest {
     }
 
     @Test
+    @DisplayName("Dòng hoàn đã ghi nhưng thực vào 0đ (nhóm chạm trần) → vẫn tính là đã hoàn, không ghi lại mỗi lần khởi động")
+    void hoanThucVaoKhongVanLaDaHoan() {
+        them(7L, -5, "Đi muộn ca sáng — chấm công lúc 09:01 (hạn 08:45)", 10, 9);
+        them(7L, 5, "Hoàn điểm đi muộn thứ Bảy 10/10/2026 — thứ Bảy không tính điểm chuyên cần", 10, 9)
+                .setEffectivePoints(0);
+        them(10L, 5, "Đi làm đúng giờ — chấm công lúc 08:30", 10, 8);
+        them(10L, -5, "Thu lại điểm đúng giờ thứ Bảy 10/10/2026 — thứ Bảy không tính điểm chuyên cần", 10, 8)
+                .setEffectivePoints(0);
+
+        assertThat(service.chuanHoa(THU_BAY)).isEmpty();
+        verify(kpi, never()).updateKpiPoints(any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
     @DisplayName("Đã hoàn đi muộn từ bản trước (commit 74c298b) → lần này chỉ thu lại đúng giờ")
     void daHoanTuBanTruoc() {
         them(7L, -5, "Đi muộn ca sáng — chấm công lúc 09:02 (hạn 08:45)", 10, 9);

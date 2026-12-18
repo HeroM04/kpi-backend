@@ -77,14 +77,18 @@ public class HoanDiemThuBayService {
         for (KpiLedgerEntry e : kpiLedgerEntryRepository.findByCategoryAndWeekOrderByIdAsc("attendance", tuan)) {
             if (e.getOccurredAt() == null || !ngay.equals(GioVN.ngayCua(e.getOccurredAt()))) continue;
             int thuc = e.getEffectivePoints() == null ? 0 : e.getEffectivePoints();
+            // Dòng hoàn / thu của chính việc này tính theo số ĐÃ GHI, không theo số thực vào:
+            // nhóm đã chạm trần thì dòng hoàn thực vào 0đ, đếm theo số thực sẽ tưởng
+            // chưa hoàn và ghi lại mỗi lần máy chủ khởi động.
+            int daGhi = e.getPoints() == null ? thuc : e.getPoints();
             String ly = e.getReason() == null ? "" : e.getReason();
             int[] t = theoNguoi.computeIfAbsent(e.getUserId(), k -> new int[8]);
             if (ly.startsWith(DAU_HOAN + d)) {
-                t[2] += Math.max(0, thuc);
+                t[2] += Math.max(0, daGhi);
             } else if (ly.startsWith(DAU_THU + d)) {
-                t[5] += Math.max(0, -thuc);
+                t[5] += Math.max(0, -daGhi);
             } else if (ly.startsWith(DAU_HOAN_VANG + d)) {
-                t[7] += Math.max(0, thuc);
+                t[7] += Math.max(0, daGhi);
             } else if (ly.startsWith(DAU_THU_HOI)) {
                 if (thuc > 0) t[1] += thuc; else t[4] += -thuc;
             } else if (ly.startsWith("Vắng không phép ngày") || ly.startsWith("Nghỉ có phép ngày")) {

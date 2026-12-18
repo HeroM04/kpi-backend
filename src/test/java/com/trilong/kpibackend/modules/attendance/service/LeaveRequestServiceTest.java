@@ -159,6 +159,66 @@ class LeaveRequestServiceTest {
         }
 
         @Test
+        @DisplayName("Gửi trong ngày nhưng Admin xác nhận đã xin trước → không trừ; thu hồi rồi duyệt lại cũng không trừ")
+        void duyetMienTru() {
+            LocalDate ngay = ngayThuongSau(2);
+            LeaveRequest r = don(40, ngay, "PENDING", false);
+            r.setSubmittedAt(luc(ngay, 7, 30));
+
+            service.approve(40L, 99L, "Đã nhắn trưởng phòng tối hôm trước", true);
+            assertThat(r.getStatus()).isEqualTo("APPROVED");
+            assertThat(r.getKpiApplied()).isFalse();
+            assertThat(r.getMienTru()).isTrue();
+            assertThat(r.getMienTruLyDo()).isEqualTo("Đã nhắn trưởng phòng tối hôm trước");
+
+            service.reject(40L, 99L, "Bấm nhầm");
+            service.approve(40L, 99L, null);
+            assertThat(r.getStatus()).isEqualTo("APPROVED");
+            verify(kpi, never()).updateKpiPoints(anyLong(), anyString(), anyInt(), any(), anyString());
+        }
+
+        @Test
+        @DisplayName("Miễn trừ lúc duyệt mà không ghi lý do → báo lỗi, đơn giữ nguyên")
+        void mienTruThieuLyDo() {
+            LocalDate ngay = ngayThuongSau(2);
+            LeaveRequest r = don(41, ngay, "PENDING", false);
+            r.setSubmittedAt(luc(ngay, 7, 30));
+
+            assertThatThrownBy(() -> service.approve(41L, 99L, " ", true)).hasMessageContaining("xin trước");
+            assertThat(r.getStatus()).isEqualTo("PENDING");
+        }
+
+        @Test
+        @DisplayName("Đơn đã duyệt, đã trừ −10 → miễn trừ hoàn đúng số đã thực trừ")
+        void mienTruDonDaDuyet() {
+            LocalDate ngay = homQuaKhongPhaiCN();
+            LeaveRequest r = don(42, ngay, "APPROVED", true);
+            r.setSubmittedAt(luc(ngay, 7, 30));
+            when(kpi.diemThucDaTru(eq(7L), eq("attendance"), startsWith("Nghỉ có phép ngày"), any(), eq(10))).thenReturn(6);
+
+            service.mienTru(42L, 99L, "Đã báo trưởng phòng từ hôm trước");
+
+            verify(kpi).updateKpiPoints(eq(7L), eq("attendance"), eq(6), any(),
+                    contains("Admin xác nhận đã xin trước: Đã báo trưởng phòng từ hôm trước"));
+            assertThat(r.getKpiApplied()).isFalse();
+            assertThat(r.getMienTru()).isTrue();
+            assertThat(r.getStatus()).isEqualTo("APPROVED");
+        }
+
+        @Test
+        @DisplayName("Miễn trừ đơn không bị trừ điểm / chưa duyệt → báo lỗi, không đụng điểm")
+        void mienTruKhongHopLe() {
+            LocalDate ngay = homQuaKhongPhaiCN();
+            don(43, ngay, "APPROVED", false);
+            don(44, ngay, "PENDING", false);
+
+            assertThatThrownBy(() -> service.mienTru(43L, 99L, "x")).hasMessageContaining("không bị trừ");
+            assertThatThrownBy(() -> service.mienTru(44L, 99L, "x")).hasMessageContaining("đã duyệt");
+            assertThatThrownBy(() -> service.mienTru(43L, 99L, "")).hasMessageContaining("xin trước");
+            verifyNoInteractions(kpi);
+        }
+
+        @Test
         @DisplayName("Gửi 23:50 tối hôm trước (giờ VN) → xin trước; gửi 00:10 sáng ngày nghỉ → xin trong ngày, dù theo UTC vẫn là hôm trước")
         void xinTruocTinhTheoGioVN() {
             LocalDate ngay = ngayThuongSau(2);

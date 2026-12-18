@@ -68,6 +68,18 @@ public class LeaveRequest {
     @Column(name = "kpi_applied", nullable = false)
     private Boolean kpiApplied = false;
 
+    /**
+     * Admin xác nhận người này đã xin nghỉ từ trước (báo trưởng phòng / quản lý)
+     * nhưng quên gửi đơn trên app, hôm nghỉ mới gửi — duyệt không trừ điểm như
+     * đơn xin trước. Giữ cờ nên thu hồi duyệt rồi duyệt lại cũng không bị trừ.
+     */
+    @Column(name = "mien_tru")
+    private Boolean mienTru;
+
+    /** Lý do Admin miễn trừ, ví dụ "Đã nhắn trưởng phòng tối hôm trước". */
+    @Column(name = "mien_tru_ly_do", length = 300)
+    private String mienTruLyDo;
+
     @PrePersist
     public void prePersist() {
         if (this.submittedAt == null) this.submittedAt = ZonedDateTime.now();

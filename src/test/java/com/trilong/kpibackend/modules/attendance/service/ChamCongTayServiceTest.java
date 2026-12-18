@@ -120,6 +120,44 @@ class ChamCongTayServiceTest {
     }
 
     @Test
+    @DisplayName("Ngày đã có lượt vào muộn hơn được duyệt (đã tính điểm) → lượt thêm tay chỉ ghi công, không cộng lần hai")
+    void daCoLuotVaoSauDaTinhDiem() {
+        CheckinLog app = new CheckinLog();
+        app.setActionType("CHECK_IN");
+        app.setStatus("APPROVED");
+        app.setCheckinTime(ZonedDateTime.of(2026, 10, 26, 8, 39, 8, 0, VN));
+        when(checkinRepo.findByUserIdAndCheckinTimeBetween(eq(7L), any(), any())).thenReturn(List.of(app));
+
+        service.themTay(7L, THU_HAI, LocalTime.of(8, 35), LocalTime.of(17, 45), "Thêm nhầm");
+
+        assertThat(daLuu.get(0).getChiTinhCong()).isEqualTo(CheckinService.CHI_CONG_KHONG_DIEM);
+        assertThat(daLuu.get(0).getChiTinhCongLyDo()).contains("08:39");
+        assertThat(daLuu.get(1).getChiTinhCong()).isNull();   // lượt ra không đụng
+    }
+
+    @Test
+    @DisplayName("Lượt vào có sẵn sớm hơn, hoặc đang chờ / bị từ chối → lượt thêm tay tính điểm như thường")
+    void luotKhacKhongChanDiem() {
+        CheckinLog som = new CheckinLog();
+        som.setActionType("CHECK_IN");
+        som.setStatus("APPROVED");
+        som.setCheckinTime(ZonedDateTime.of(2026, 10, 26, 8, 10, 0, 0, VN));
+        CheckinLog cho = new CheckinLog();
+        cho.setActionType("CHECK_IN");
+        cho.setStatus("PENDING");
+        cho.setCheckinTime(ZonedDateTime.of(2026, 10, 26, 9, 0, 0, 0, VN));
+        CheckinLog tuChoi = new CheckinLog();
+        tuChoi.setActionType("CHECK_IN");
+        tuChoi.setStatus("REJECTED");
+        tuChoi.setCheckinTime(ZonedDateTime.of(2026, 10, 26, 9, 5, 0, 0, VN));
+        when(checkinRepo.findByUserIdAndCheckinTimeBetween(eq(7L), any(), any())).thenReturn(List.of(som, cho, tuChoi));
+
+        service.themTay(7L, THU_HAI, LocalTime.of(8, 30), null, "Quên chấm công");
+
+        assertThat(daLuu.get(0).getChiTinhCong()).isNull();
+    }
+
+    @Test
     @DisplayName("Ngày đã bị máy chốt vắng không phép → hoàn đúng số đã thực trừ, xóa bản ghi vắng")
     void goVangMayGhi() {
         LeaveRequest vang = new LeaveRequest();

@@ -81,8 +81,8 @@ public class ChamCongTayService {
 
         String note = "Admin thêm tay — " + ghiChu.trim();
         List<CheckinLog> daTao = new ArrayList<>();
-        if (vao != null) daTao.add(taoVaDuyet(userId, "CHECK_IN", vao, note));
-        if (ra != null) daTao.add(taoVaDuyet(userId, "CHECK_OUT", ra, note));
+        if (vao != null) daTao.add(taoVaDuyet(userId, "CHECK_IN", vao, note, luotVaoSauDaTinhDiem(trongNgay, vao)));
+        if (ra != null) daTao.add(taoVaDuyet(userId, "CHECK_OUT", ra, note, null));
 
         goVangKhongPhep(userId, ngay);
         log.info("[ChamCongTay] userId={} ngày {}: vào {}, ra {}", userId, ngay, gioVao, gioRa);
@@ -100,7 +100,26 @@ public class ChamCongTayService {
         }
     }
 
-    private CheckinLog taoVaDuyet(Long userId, String loai, ZonedDateTime luc, String note) {
+    /**
+     * Lượt vào ĐÃ DUYỆT, muộn hơn giờ đang thêm, đã được tính điểm chuyên cần
+     * trong ngày (không phải lượt chỉ tính công 0đ). Có thì trả lại nó.
+     *
+     * <p>Mỗi ngày chỉ tính điểm chuyên cần một lần, nhưng {@code daTinhDiemTrongNgay}
+     * chỉ nhìn các lượt SỚM HƠN: thêm tay 08:35 vào ngày đã có lượt app 08:39 (đã +5)
+     * thì lượt 08:35 lại được +5 nữa. Gặp lượt như vậy, lượt thêm tay chỉ ghi công.
+     * Muốn đổi điểm của ngày đó thì Admin sửa giờ lượt đang có.
+     */
+    private static CheckinLog luotVaoSauDaTinhDiem(List<CheckinLog> trongNgay, ZonedDateTime vao) {
+        if (vao == null) return null;
+        return trongNgay.stream()
+                .filter(c -> "CHECK_IN".equals(c.getActionType()) && "APPROVED".equals(c.getStatus())
+                        && c.getCheckinTime() != null && c.getCheckinTime().isAfter(vao)
+                        && !CheckinService.CHI_CONG_KHONG_DIEM.equals(c.getChiTinhCong()))
+                .min(java.util.Comparator.comparing(CheckinLog::getCheckinTime))
+                .orElse(null);
+    }
+
+    private CheckinLog taoVaDuyet(Long userId, String loai, ZonedDateTime luc, String note, CheckinLog luotDaTinh) {
         CheckinLog c = new CheckinLog();
         c.setUserId(userId);
         c.setCheckinTime(luc);
@@ -109,6 +128,12 @@ public class ChamCongTayService {
         c.setStatus("PENDING");
         c.setNote(note);
         c.setAddress("Admin thêm tay trên Web Admin");
+        if (luotDaTinh != null) {
+            // Duyệt và thu hồi đều đọc cờ này nên cùng ra 0đ, không lệch nhau
+            c.setChiTinhCong(CheckinService.CHI_CONG_KHONG_DIEM);
+            c.setChiTinhCongLyDo("Ngày này đã tính điểm ở lượt vào lúc "
+                    + luotDaTinh.getCheckinTime().withZoneSameInstant(GioVN.VN).toLocalTime().truncatedTo(ChronoUnit.MINUTES));
+        }
         CheckinLog luu = checkinLogRepository.save(c);
         // Duyệt qua đúng đường Admin duyệt để điểm tính y hệt
         return checkinService.updateStatus(luu.getId(), "APPROVED", null);

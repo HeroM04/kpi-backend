@@ -124,17 +124,41 @@ public class LeaveRequestController {
     @PreAuthorize("hasAuthority('attendance:approve') or hasRole('ADMIN')")
     public ResponseEntity<?> approve(@PathVariable Long id,
                                      @AuthenticationPrincipal UserPrincipal currentUser,
-                                     @RequestBody(required = false) Map<String, String> body) {
+                                     @RequestBody(required = false) Map<String, Object> body) {
         try {
-            String note = body != null ? body.get("note") : null;
-            LeaveRequest req = leaveRequestService.approve(id, currentUser.getUserId(), note);
+            Object n = body != null ? body.get("note") : null;
+            String note = n != null ? String.valueOf(n) : null;
+            boolean mienTru = body != null && "true".equalsIgnoreCase(String.valueOf(body.get("mienTru")));
+            LeaveRequest req = leaveRequestService.approve(id, currentUser.getUserId(), note, mienTru);
             return ResponseEntity.ok(Map.of(
                     "status", "SUCCESS",
                     "message", Boolean.TRUE.equals(req.getKpiApplied())
                             ? "Đã duyệt vắng có phép (−10đ KPI, đơn gửi trong ngày nghỉ)."
                             : LeaveRequestService.xinTruoc(req)
                             ? "Đã duyệt vắng có phép (xin trước ngày nghỉ, không trừ điểm KPI)."
-                            : "Đã duyệt vắng có phép (thứ Bảy, không trừ điểm KPI).",
+                            : Boolean.TRUE.equals(req.getMienTru())
+                            ? "Đã duyệt vắng có phép (Admin xác nhận đã xin trước, không trừ điểm KPI)."
+                            : "Đã duyệt vắng có phép, không trừ điểm KPI.",
+                    "data", leaveRequestService.toDTO(req)));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("status", "ERROR", "message", e.getMessage()));
+        }
+    }
+
+    @Operation(summary = "Admin miễn trừ điểm đơn nghỉ đã duyệt",
+            description = "Đơn gửi trong ngày nghỉ đã bị trừ 10đ, nhưng người đó đã xin trước (báo trưởng phòng) "
+                    + "chỉ quên gửi đơn trên app. Hoàn đúng số điểm đã trừ, giữ dấu miễn trừ. Body: {\"lyDo\": \"...\"}")
+    @PutMapping("/{id}/mien-tru")
+    @PreAuthorize("hasAuthority('attendance:approve') or hasRole('ADMIN')")
+    public ResponseEntity<?> mienTru(@PathVariable Long id,
+                                     @AuthenticationPrincipal UserPrincipal currentUser,
+                                     @RequestBody(required = false) Map<String, Object> body) {
+        try {
+            Object l = body != null ? body.get("lyDo") : null;
+            LeaveRequest req = leaveRequestService.mienTru(id, currentUser.getUserId(), l != null ? String.valueOf(l) : null);
+            return ResponseEntity.ok(Map.of(
+                    "status", "SUCCESS",
+                    "message", "Đã miễn trừ, hoàn lại điểm đã trừ cho đơn nghỉ này.",
                     "data", leaveRequestService.toDTO(req)));
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("status", "ERROR", "message", e.getMessage()));

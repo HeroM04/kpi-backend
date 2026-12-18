@@ -280,11 +280,27 @@ public class LeaveRequestService {
      */
     @Transactional
     public LeaveRequest approve(Long requestId, Long adminId, String note) {
+        return approve(requestId, adminId, note, false);
+    }
+
+    /**
+     * @param mienTru Admin xác nhận người này đã xin nghỉ từ trước (báo trưởng phòng)
+     *                nhưng quên gửi đơn trên app — duyệt không trừ điểm. Bắt buộc có ghi chú.
+     */
+    @Transactional
+    public LeaveRequest approve(Long requestId, Long adminId, String note, boolean mienTru) {
         LeaveRequest req = leaveRequestRepository.findById(requestId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn xin vắng."));
 
         if ("APPROVED".equals(req.getStatus())) {
             return req;
+        }
+        if (mienTru) {
+            if (note == null || note.isBlank()) {
+                throw new IllegalArgumentException("Ghi rõ đã xin trước với ai, lúc nào để miễn trừ điểm.");
+            }
+            req.setMienTru(true);
+            req.setMienTruLyDo(note.trim());
         }
 
         // Ngày đã bị chốt vắng không phép (−15) rồi Admin mới duyệt: hoàn đúng số đã
@@ -310,6 +326,7 @@ public class LeaveRequestService {
         // phép trên bảng công nhưng không trừ điểm KPI
         // Ngày nghỉ lễ của công ty: xin vắng ngày lễ là thừa, duyệt cũng không trừ
         boolean truDiem = !laThuBay(req.getLeaveDate()) && !xinTruoc(req)
+                && !Boolean.TRUE.equals(req.getMienTru())
                 && !ngayNghiLeRepository.existsByNgay(req.getLeaveDate());
         if (!Boolean.TRUE.equals(req.getKpiApplied()) && truDiem) {
             kpiCalculationService.updateKpiPoints(req.getUserId(), "attendance",
@@ -318,11 +335,45 @@ public class LeaveRequestService {
             req.setKpiApplied(true);
             log.info("[Leave] Duyệt đơn vắng userId={} ngày={} → {} KPI (vắng có phép, xin trong ngày)",
                     req.getUserId(), req.getLeaveDate(), KPI_LEAVE_APPROVED);
-        } else if (xinTruoc(req)) {
-            log.info("[Leave] Duyệt đơn vắng userId={} ngày={} → 0 KPI (xin trước ngày nghỉ)",
-                    req.getUserId(), req.getLeaveDate());
+        } else if (xinTruoc(req) || Boolean.TRUE.equals(req.getMienTru())) {
+            log.info("[Leave] Duyệt đơn vắng userId={} ngày={} → 0 KPI ({})", req.getUserId(), req.getLeaveDate(),
+                    xinTruoc(req) ? "xin trước ngày nghỉ" : "Admin miễn trừ: đã xin trước");
         }
 
+        return leaveRequestRepository.save(req);
+    }
+
+    /**
+     * Đơn đã duyệt và đã trừ −10đ (gửi trong ngày nghỉ), nhưng người đó phản ánh đã
+     * xin nghỉ từ trước (báo trưởng phòng / quản lý), chỉ quên gửi đơn trên app.
+     * Admin xác nhận → hoàn đúng số điểm đã thực trừ, đánh dấu miễn trừ để thu hồi
+     * duyệt rồi duyệt lại cũng không bị trừ nữa.
+     */
+    @Transactional
+    public LeaveRequest mienTru(Long requestId, Long adminId, String lyDo) {
+        if (lyDo == null || lyDo.isBlank()) {
+            throw new IllegalArgumentException("Ghi rõ đã xin trước với ai, lúc nào để miễn trừ điểm.");
+        }
+        LeaveRequest req = leaveRequestRepository.findById(requestId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy đơn xin vắng."));
+        if (!"APPROVED".equals(req.getStatus())) {
+            throw new IllegalArgumentException("Chỉ miễn trừ được đơn đã duyệt. Đơn chờ duyệt thì tích \"Đã xin trước\" lúc duyệt.");
+        }
+        if (!Boolean.TRUE.equals(req.getKpiApplied())) {
+            throw new IllegalArgumentException("Đơn này không bị trừ điểm nên không cần miễn trừ.");
+        }
+        LocalDate d = req.getLeaveDate();
+        int daTru = kpiCalculationService.diemThucDaTru(req.getUserId(), "attendance",
+                "Nghỉ có phép ngày " + ngay(d), atNoon(d), -KPI_LEAVE_APPROVED);
+        if (daTru > 0) {
+            kpiCalculationService.updateKpiPoints(req.getUserId(), "attendance", daTru, atNoon(d),
+                    "Hoàn điểm nghỉ có phép ngày " + ngay(d) + " — Admin xác nhận đã xin trước: " + lyDo.trim());
+        }
+        req.setKpiApplied(false);
+        req.setMienTru(true);
+        req.setMienTruLyDo(lyDo.trim());
+        log.info("[Leave] Miễn trừ đơn #{} userId={} ngày={}: hoàn {}đ (admin {})",
+                requestId, req.getUserId(), d, daTru, adminId);
         return leaveRequestRepository.save(req);
     }
 

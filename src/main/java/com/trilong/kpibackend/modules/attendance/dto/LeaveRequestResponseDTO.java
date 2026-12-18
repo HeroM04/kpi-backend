@@ -30,6 +30,9 @@ public class LeaveRequestResponseDTO {
     private Integer kpiPoints;
     /** Đơn gửi từ hôm trước ngày nghỉ trở về trước (giờ VN) — duyệt thì không trừ điểm */
     private Boolean xinTruoc;
+    /** Admin xác nhận đã xin trước (quên gửi đơn trên app) — không trừ điểm */
+    private Boolean mienTru;
+    private String mienTruLyDo;
 
     public static LeaveRequestResponseDTO from(LeaveRequest r, String userFullName,
                                                String departmentName, String reviewerFullName,
@@ -49,6 +52,8 @@ public class LeaveRequestResponseDTO {
                 .reviewedAt(r.getReviewedAt())
                 .reviewNote(r.getReviewNote())
                 .kpiPoints(Boolean.TRUE.equals(r.getKpiApplied()) ? approvedPenalty : 0)
+                .mienTru(Boolean.TRUE.equals(r.getMienTru()))
+                .mienTruLyDo(r.getMienTruLyDo())
                 .build();
     }
 }

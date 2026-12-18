@@ -56,6 +56,10 @@ public class Feedback {
     @Column(name = "admin_reply", columnDefinition = "TEXT")
     private String adminReply;
 
+    /** Ảnh Admin gửi kèm lời trả lời (link kho ảnh), cách nhau bởi dấu phẩy. */
+    @Column(name = "reply_image_urls", length = 2000)
+    private String replyImageUrls;
+
     @Column(name = "resolved_at")
     private ZonedDateTime resolvedAt;
 

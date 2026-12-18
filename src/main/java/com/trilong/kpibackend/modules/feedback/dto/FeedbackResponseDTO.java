@@ -29,6 +29,9 @@ public class FeedbackResponseDTO {
     private String category;
     private Integer rating;
     private String adminReply;
+    /** Ảnh Admin gửi kèm lời trả lời. Không có ảnh thì rỗng. */
+    @Builder.Default
+    private List<String> replyImageUrls = List.of();
     private ZonedDateTime resolvedAt;
     private Long resolvedById;
     private String resolvedByFullName;

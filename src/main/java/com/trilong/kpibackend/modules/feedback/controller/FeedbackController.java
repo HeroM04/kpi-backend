@@ -125,6 +125,32 @@ public class FeedbackController {
         }
     }
 
+    @Operation(summary = "Phản hồi feedback kèm ảnh",
+            description = "multipart/form-data: reply (lời trả lời, được để trống khi có ảnh) và tối đa 5 file "
+                    + "'images'. Ảnh lên kho ảnh như ảnh góp ý; app nhân sự hiện ảnh dưới lời trả lời.")
+    @PostMapping(value = "/{id}/reply", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('feedback:manage') or hasRole('ADMIN')")
+    public ResponseEntity<?> replyFeedbackWithImages(
+            @PathVariable Long id,
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @RequestParam(required = false) String reply,
+            @RequestPart(value = "images", required = false) List<MultipartFile> images) {
+        try {
+            FeedbackResponseDTO response = feedbackService.replyWithImages(id, currentUser.getUserId(), reply, images);
+            return ResponseEntity.ok(Map.of(
+                    "status", "SUCCESS",
+                    "message", "Đã gửi phản hồi thành công!",
+                    "data", response
+            ));
+        } catch (IllegalArgumentException e) {
+            return ResponseEntity.badRequest().body(Map.of("status", "ERROR", "message", e.getMessage()));
+        } catch (Exception e) {
+            log.error("[Góp ý] Không gửi được phản hồi kèm ảnh cho góp ý #{}: {}", id, e.getMessage(), e);
+            return ResponseEntity.status(502).body(Map.of("status", "ERROR",
+                    "message", "Không tải được ảnh lên. Thử lại sau, hoặc trả lời không kèm ảnh."));
+        }
+    }
+
     @Operation(summary = "Xem danh sách feedback cá nhân đã gửi")
     @GetMapping("/my")
     @PreAuthorize("isAuthenticated()")

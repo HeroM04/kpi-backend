@@ -189,29 +189,76 @@ public class FeedbackService {
 
     @Transactional
     public FeedbackResponseDTO replyFeedback(Long feedbackId, Long adminId, String replyText) {
+        return ghiTraLoi(feedbackId, adminId, replyText, List.of());
+    }
+
+    /**
+     * Trả lời kèm ảnh (ảnh chụp bảng điểm, màn hình…). Ảnh lên kho ảnh như ảnh
+     * góp ý; có ảnh thì lời trả lời được để trống. Lưu hỏng thì xóa những ảnh
+     * vừa đưa lên, không để ảnh mồ côi.
+     */
+    public FeedbackResponseDTO replyWithImages(Long feedbackId, Long adminId, String replyText,
+                                               List<MultipartFile> anh) throws java.io.IOException {
+        List<MultipartFile> coNoiDung = anh == null ? List.of()
+                : anh.stream().filter(f -> f != null && !f.isEmpty()).toList();
+        if (coNoiDung.size() > TOI_DA_ANH) {
+            throw new IllegalArgumentException("Tối đa " + TOI_DA_ANH + " ảnh cho một lời trả lời.");
+        }
+        String loi = replyText == null ? "" : replyText.trim();
+        if (loi.isEmpty() && coNoiDung.isEmpty()) {
+            throw new IllegalArgumentException("Nội dung phản hồi không được để trống.");
+        }
+        if (loi.isEmpty()) loi = "(Xem ảnh đính kèm)";
+        // Góp ý không còn thì báo ngay, chưa đưa ảnh nào lên
+        if (!feedbackRepository.existsById(feedbackId)) {
+            throw new IllegalArgumentException(KHONG_TIM_THAY + feedbackId);
+        }
+
+        List<String> link = new ArrayList<>();
+        try {
+            for (MultipartFile f : coNoiDung) {
+                link.add(cloudinary.uploadImage(f));
+            }
+            return ghiTraLoi(feedbackId, adminId, loi, link);
+        } catch (RuntimeException | java.io.IOException e) {
+            xoaAnh(link);
+            throw e;
+        }
+    }
+
+    private FeedbackResponseDTO ghiTraLoi(Long feedbackId, Long adminId, String replyText, List<String> linkAnh) {
         Feedback feedback = feedbackRepository.findById(feedbackId)
                 .orElseThrow(() -> new IllegalArgumentException(KHONG_TIM_THAY + feedbackId));
 
         User admin = userRepository.findById(adminId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy tài khoản quản trị"));
 
+        // Trả lời lại kèm ảnh mới thì ảnh của lời trả lời cũ bỏ đi; trả lời chỉ chữ thì giữ ảnh cũ
+        List<String> anhCu = linkAnh.isEmpty() ? List.of() : tachLink(feedback.getReplyImageUrls());
+        if (!linkAnh.isEmpty()) feedback.setReplyImageUrls(ghepLink(linkAnh));
         feedback.setAdminReply(replyText);
         feedback.setStatus("RESOLVED");
         feedback.setResolvedBy(admin);
         feedback.setResolvedAt(ZonedDateTime.now());
 
         Feedback savedFeedback = feedbackRepository.save(feedback);
+        xoaAnh(anhCu.stream().filter(u -> !linkAnh.contains(u)).toList());
         try { messagingTemplate.convertAndSend("/topic/admin/requests", (Object) Map.of("type", "FEEDBACK", "message", "Co y kien/gop y moi tu nhan su!")); } catch (Exception e) {}
         FeedbackResponseDTO responseDTO = mapToDTO(savedFeedback);
 
         // Báo cho người gửi biết góp ý đã được trả lời
         if (feedback.getSenderId() != null) {
-            messagingTemplate.convertAndSend("/topic/feedbacks/user/" + feedback.getSenderId(), (Object) Map.of(
-                    "id", responseDTO.getId(),
-                    "status", responseDTO.getStatus(),
-                    "adminReply", responseDTO.getAdminReply(),
-                    "resolvedAt", responseDTO.getResolvedAt().toString()
-            ));
+            try {
+                messagingTemplate.convertAndSend("/topic/feedbacks/user/" + feedback.getSenderId(), (Object) Map.of(
+                        "id", responseDTO.getId(),
+                        "status", responseDTO.getStatus(),
+                        "adminReply", responseDTO.getAdminReply(),
+                        "replyImageUrls", responseDTO.getReplyImageUrls(),
+                        "resolvedAt", responseDTO.getResolvedAt().toString()
+                ));
+            } catch (Exception e) {
+                log.warn("[Góp ý] Không báo được cho người gửi #{}: {}", feedbackId, e.getMessage());
+            }
         }
 
         return responseDTO;
@@ -250,6 +297,7 @@ public class FeedbackService {
                 .category(f.getCategory())
                 .rating(f.getRating())
                 .adminReply(f.getAdminReply())
+                .replyImageUrls(tachLink(f.getReplyImageUrls()))
                 .resolvedAt(f.getResolvedAt())
                 .resolvedById(f.getResolvedBy() != null ? f.getResolvedBy().getId() : null)
                 .resolvedByFullName(f.getResolvedBy() != null ? f.getResolvedBy().getFullName() : null)
@@ -289,7 +337,8 @@ public class FeedbackService {
     public void deleteFeedback(Long id) {
         Feedback feedback = feedbackRepository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException(KHONG_TIM_THAY + id));
-        List<String> anh = tachLink(feedback.getImageUrls());
+        List<String> anh = new ArrayList<>(tachLink(feedback.getImageUrls()));
+        anh.addAll(tachLink(feedback.getReplyImageUrls()));
         feedbackRepository.delete(feedback);
 
         if (anh.isEmpty()) return;

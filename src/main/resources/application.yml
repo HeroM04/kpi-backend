@@ -82,6 +82,8 @@ r2:
   public-url: ${R2_PUBLIC_URL:}
   # Chuyển ảnh cũ Cloudinary → R2 chạy nền (ChuyenAnhCuSangR2); đặt false để tắt
   chuyen-anh-cu: ${R2_CHUYEN_ANH_CU:true}
+  # Xóa trên Cloudinary ảnh đã có bản R2 (XoaAnhCloudinaryDaChuyen); đặt false để tắt
+  xoa-cloudinary: ${R2_XOA_CLOUDINARY:true}
 
 # Firebase — gửi thông báo đẩy tới điện thoại.
 # Nạp NỘI DUNG tệp service account JSON (không phải đường dẫn) qua biến môi

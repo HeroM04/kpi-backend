@@ -1,0 +1,136 @@
+package com.trilong.kpibackend.core.service;
+
+import com.cloudinary.Api;
+import com.cloudinary.Cloudinary;
+import com.cloudinary.api.ApiResponse;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+/** Chỉ xóa trên Cloudinary ảnh đã có bản R2 mở được; chưa chuyển xong hoặc số bất thường thì không xóa. */
+class XoaAnhCloudinaryDaChuyenTest {
+
+    static final String GOC = "https://anh.trilong.test";
+
+    S3Client s3;
+    JdbcTemplate jdbc;
+    Api api;
+    XoaAnhCloudinaryDaChuyen viec;
+    Set<String> khongMo = new java.util.HashSet<>();
+
+    @BeforeEach
+    void chuanBi() throws Exception {
+        s3 = mock(S3Client.class);
+        jdbc = mock(JdbcTemplate.class);
+        Cloudinary cloudinary = mock(Cloudinary.class);
+        api = mock(Api.class);
+        when(cloudinary.api()).thenReturn(api);
+        ApiResponse xoa = mock(ApiResponse.class);
+        when(api.deleteResources(any(), anyMap())).thenAnswer(a -> {
+            Map<String, String> m = new HashMap<>();
+            for (Object id : (Iterable<?>) a.getArgument(0)) m.put((String) id, "deleted");
+            when(xoa.get("deleted")).thenReturn(m);
+            return xoa;
+        });
+        when(api.usage(anyMap())).thenReturn(mock(ApiResponse.class));
+        when(jdbc.queryForObject(anyString(), eq(Long.class))).thenReturn(0L);
+        when(jdbc.queryForList(anyString(), eq(String.class), any(Object[].class))).thenReturn(List.of());
+        viec = new XoaAnhCloudinaryDaChuyen(cloudinary, new KhoAnhR2(s3, "kpi-anh", GOC), jdbc, true) {
+            @Override
+            boolean moDuoc(String url) {
+                return !khongMo.contains(url);
+            }
+        };
+    }
+
+    private void cloudinaryCo(List<String> ids) throws Exception {
+        List<Map<String, Object>> ds = new ArrayList<>();
+        for (String id : ids) ds.add(Map.of("public_id", id, "bytes", 1000, "created_at", "2026-11-05T01:00:00Z"));
+        ApiResponse tl = mock(ApiResponse.class);
+        when(tl.get("resources")).thenReturn(ds);
+        when(api.resources(anyMap())).thenReturn(tl);
+    }
+
+    private String baoCao() {
+        ArgumentCaptor<RequestBody> nd = ArgumentCaptor.forClass(RequestBody.class);
+        verify(s3, atLeastOnce()).putObject(any(PutObjectRequest.class), nd.capture());
+        try (var in = nd.getValue().contentStreamProvider().newStream()) {
+            return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+        } catch (java.io.IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Test
+    @DisplayName("Mã ảnh: bỏ _g/_t, ngoài kpi-system/ thì null")
+    void maCua() {
+        assertThat(XoaAnhCloudinaryDaChuyen.maCua("kpi-system/abc_g")).isEqualTo("abc");
+        assertThat(XoaAnhCloudinaryDaChuyen.maCua("kpi-system/abc_t")).isEqualTo("abc");
+        assertThat(XoaAnhCloudinaryDaChuyen.maCua("kpi-system/abc")).isEqualTo("abc");
+        assertThat(XoaAnhCloudinaryDaChuyen.maCua("samples/abc")).isNull();
+    }
+
+    @Test
+    @DisplayName("Cơ sở dữ liệu còn link Cloudinary → không đọc, không xóa gì")
+    void chuaChuyenXong() throws Exception {
+        when(jdbc.queryForObject(contains("from checkin_logs"), eq(Long.class))).thenReturn(3L);
+
+        assertThat(viec.chay()).isZero();
+
+        verify(api, never()).resources(anyMap());
+        verify(api, never()).deleteResources(any(), anyMap());
+        assertThat(baoCao()).contains("còn 3 link Cloudinary");
+    }
+
+    @Test
+    @DisplayName("Xóa ảnh có link R2 mở được (kèm _t); giữ ảnh mồ côi và ảnh R2 không mở được")
+    void xoaDungAnh() throws Exception {
+        when(jdbc.queryForList(contains("from checkin_logs"), eq(String.class), any(Object[].class)))
+                .thenReturn(List.of(GOC + "/kpi-system/aaa_g.jpg", GOC + "/kpi-system/ddd_g.jpg"));
+        when(jdbc.queryForList(contains("from feedbacks"), eq(String.class), any(Object[].class)))
+                .thenReturn(List.of(GOC + "/kpi-system/bbb_g.jpg," + GOC + "/kpi-system/eee.png"));
+        khongMo.add(GOC + "/kpi-system/ddd_g.jpg");
+        cloudinaryCo(List.of("kpi-system/aaa", "kpi-system/bbb_g", "kpi-system/bbb_t",
+                "kpi-system/ccc", "kpi-system/ddd", "kpi-system/eee"));
+
+        assertThat(viec.chay()).isEqualTo(4);
+
+        ArgumentCaptor<Iterable<String>> ids = ArgumentCaptor.captor();
+        verify(api).deleteResources(ids.capture(), anyMap());
+        assertThat(ids.getValue()).containsExactlyInAnyOrder("kpi-system/aaa", "kpi-system/bbb_g", "kpi-system/bbb_t", "kpi-system/eee");
+        assertThat(baoCao()).contains("Có bản trên R2 → xóa: 4", "Mồ côi (không có bản R2) → giữ: 1", "không mở được → giữ: 1", "ĐÃ XÓA: 4");
+    }
+
+    @Test
+    @DisplayName("Số cần xóa vượt mức an toàn → không xóa gì")
+    void vuotMuc() throws Exception {
+        List<String> links = new ArrayList<>();
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i <= XoaAnhCloudinaryDaChuyen.TOI_DA; i++) {
+            links.add(GOC + "/kpi-system/m" + i + "_g.jpg");
+            ids.add("kpi-system/m" + i);
+        }
+        when(jdbc.queryForList(contains("from checkin_logs"), eq(String.class), any(Object[].class))).thenReturn(links);
+        cloudinaryCo(ids);
+
+        assertThat(viec.chay()).isZero();
+
+        verify(api, never()).deleteResources(any(), anyMap());
+        assertThat(baoCao()).contains("KHÔNG XÓA");
+    }
+}

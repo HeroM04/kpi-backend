@@ -105,6 +105,23 @@ public class KhoAnhR2 {
         return congKhai + "/" + khoa;
     }
 
+    /** Lưu một file chữ (báo cáo) KHÔNG giữ đệm, để mở link là thấy bản mới nhất. */
+    public String taiVanBan(String khoa, String noiDung) {
+        s3.putObject(PutObjectRequest.builder()
+                        .bucket(bucket)
+                        .key(khoa)
+                        .contentType("text/plain; charset=utf-8")
+                        .cacheControl("no-store")
+                        .build(),
+                RequestBody.fromBytes(noiDung.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        return congKhai + "/" + khoa;
+    }
+
+    /** Link công khai của R2 (không có "/" cuối), null nếu chưa cấu hình. */
+    public String goc() {
+        return congKhai;
+    }
+
     /** Khóa (tên file) của một link R2 của mình; link khác (Cloudinary, S3…) thì null. */
     public String khoaTuUrl(String url) {
         if (congKhai == null || url == null || !url.startsWith(congKhai + "/")) return null;

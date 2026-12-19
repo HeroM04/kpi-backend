@@ -34,7 +34,8 @@ class ChuyenAnhCuSangR2Test {
     ChuyenAnhCuSangR2 viec;
     int maTraVe = 200;
     byte[] anhTraVe;
-    List<String> daTai = new ArrayList<>();
+    List<String> daTai = java.util.Collections.synchronizedList(new ArrayList<>());
+    LocalTime gio = LocalTime.of(12, 0);
 
     @BeforeEach
     void chuanBi() throws Exception {
@@ -43,7 +44,12 @@ class ChuyenAnhCuSangR2Test {
         KhoAnhR2 r2 = new KhoAnhR2(s3, "kpi-anh", GOC);
         CloudinaryService anh = new CloudinaryService(mock(Cloudinary.class), r2);
         anhTraVe = ThuNhoAnhTest.png(ThuNhoAnhTest.nhieu(800, 600));
-        viec = new ChuyenAnhCuSangR2(jdbc, r2, anh, true) {
+        viec = new ChuyenAnhCuSangR2(jdbc, r2, anh, true, "") {
+            @Override
+            LocalTime gioVN() {
+                return gio;
+            }
+
             @Override
             @SuppressWarnings("unchecked")
             HttpResponse<byte[]> taiVe(String url) {
@@ -96,6 +102,20 @@ class ChuyenAnhCuSangR2Test {
     }
 
     @Test
+    @DisplayName("Cả lô chạy song song, đủ ảnh, mỗi ảnh lưu R2 một lần")
+    void loSongSong() throws Exception {
+        List<String> lo = new ArrayList<>();
+        for (int i = 0; i < 6; i++) lo.add("https://res.cloudinary.com/x/image/upload/v1/kpi-system/anh0000" + i + ".png");
+
+        assertThat(viec.lamLo(lo)).isFalse();
+
+        assertThat(daTai).containsExactlyInAnyOrderElementsOf(lo);
+        assertThat(viec.daChuyen.get()).isEqualTo(6);
+        assertThat(khoaDaGui()).hasSize(12).contains("kpi-system/anh00003_g.jpg", "kpi-system/anh00003_t.jpg");
+        viec.dung();
+    }
+
+    @Test
     @DisplayName("Chuyển một ảnh: thu nhỏ _t.jpg + gốc _g.jpg lên R2, thay link ở cả 6 cột")
     void chuyenMot() throws Exception {
         assertThat(viec.chuyenMot(CU)).isEqualTo(ChuyenAnhCuSangR2.KetQua.XONG);
@@ -107,7 +127,7 @@ class ChuyenAnhCuSangR2Test {
         for (String[] bc : ChuyenAnhCuSangR2.COT_ANH) {
             verify(jdbc).update(contains("update " + bc[0] + " set " + bc[1] + " = replace("), eq(CU), eq(moi), eq(CU));
         }
-        assertThat(viec.daChuyen).isEqualTo(1);
+        assertThat(viec.daChuyen.get()).isEqualTo(1);
     }
 
     @Test

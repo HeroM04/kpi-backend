@@ -24,6 +24,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,8 +48,8 @@ import java.util.regex.Pattern;
  *
  * <p>KHÔNG xóa ảnh trên Cloudinary: link cũ vẫn mở được (app còn giữ trong bộ nhớ đệm),
  * xóa là việc riêng khi người quản lý đồng ý. Máy chủ khởi động lại thì chạy tiếp từ chỗ
- * còn link Cloudinary. Nghỉ giờ chấm công vào / ra và chạy không quá nửa sức máy để không
- * làm chậm app của nhân viên.
+ * còn link Cloudinary. Chạy hết sức ({@link #SO_LUONG} ảnh cùng lúc), chỉ nghỉ giờ chấm công
+ * vào / ra để app của nhân viên không chậm; giữ máy Render không ngủ khi đang chuyển.
  */
 @Service
 @Slf4j
@@ -67,28 +74,43 @@ public class ChuyenAnhCuSangR2 {
             {LocalTime.of(16, 50), LocalTime.of(18, 40)},
     };
 
+    /** Số ảnh chuyển cùng lúc (giải mã vẫn từng ảnh một, xem {@link #giaiMa}). */
+    static final int SO_LUONG = 4;
+    /** Render gói Free ngủ khi 15 phút không có ai gọi: đang chuyển thì tự gọi mỗi 10 phút. */
+    private static final long GIU_THUC_MS = Duration.ofMinutes(10).toMillis();
+
     private final JdbcTemplate jdbc;
     private final KhoAnhR2 r2;
     private final CloudinaryService anh;
     private final boolean bat;
+    private final String diaChiNgoai;
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
+    /**
+     * Mỗi lúc chỉ giải mã / nén MỘT ảnh: heap chỉ 200 MB, một ảnh lớn giải mã có thể
+     * tới ~60 MB. Các luồng khác vẫn tải về / lưu R2 song song (phần chờ mạng).
+     */
+    private final Semaphore giaiMa = new Semaphore(1);
+    private final AtomicLong lanGoiCuoi = new AtomicLong();
+    private volatile ExecutorService nhom;
 
     /** Link không chuyển được hẳn (Cloudinary báo không còn ảnh, ảnh hỏng): không thử lại trong lần chạy này. */
     final Set<String> boQua = ConcurrentHashMap.newKeySet();
     private volatile boolean dung;
     private volatile Thread luong;
-    int daChuyen;
-    int loi;
+    final AtomicInteger daChuyen = new AtomicInteger();
+    final AtomicInteger loi = new AtomicInteger();
 
     public ChuyenAnhCuSangR2(JdbcTemplate jdbc, KhoAnhR2 r2, CloudinaryService anh,
-                             @Value("${r2.chuyen-anh-cu:true}") boolean bat) {
+                             @Value("${r2.chuyen-anh-cu:true}") boolean bat,
+                             @Value("${RENDER_EXTERNAL_URL:}") String diaChiNgoai) {
         this.jdbc = jdbc;
         this.r2 = r2;
         this.anh = anh;
         this.bat = bat;
+        this.diaChiNgoai = diaChiNgoai == null ? "" : diaChiNgoai.trim().replaceAll("/+$", "");
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -109,6 +131,8 @@ public class ChuyenAnhCuSangR2 {
         dung = true;
         Thread t = luong;
         if (t != null) t.interrupt();
+        ExecutorService n = nhom;
+        if (n != null) n.shutdownNow();
     }
 
     private void chay() {
@@ -117,16 +141,19 @@ public class ChuyenAnhCuSangR2 {
             log.info("[R2] Bắt đầu chuyển ảnh cũ từ Cloudinary sang R2.");
             // Mỗi vòng đi hết các bảng; vòng sau chỉ còn link vừa bị ghi đè lại hoặc lỗi tạm
             while (!dung) {
-                int truoc = daChuyen;
+                int truoc = daChuyen.get();
                 boolean conLoiTam = motVong();
-                if (daChuyen == truoc && !conLoiTam) break;
-                if (daChuyen == truoc) ngu(Duration.ofMinutes(10));
+                if (daChuyen.get() == truoc && !conLoiTam) break;
+                if (daChuyen.get() == truoc) ngu(Duration.ofMinutes(10));
             }
-            log.info("[R2] Xong chuyển ảnh cũ: {} ảnh, {} link bỏ qua.", daChuyen, boQua.size());
+            log.info("[R2] Xong chuyển ảnh cũ: {} ảnh, {} link bỏ qua.", daChuyen.get(), boQua.size());
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (RuntimeException e) {
             log.error("[R2] Dừng chuyển ảnh cũ vì lỗi: {}", e.getMessage(), e);
+        } finally {
+            ExecutorService n = nhom;
+            if (n != null) n.shutdown();
         }
     }
 
@@ -141,22 +168,86 @@ public class ChuyenAnhCuSangR2 {
                                 + " where strpos(" + bc[1] + ", 'res.cloudinary.com/') > 0 and id < ?"
                                 + " order by id desc limit " + MOI_LUOT, sau);
                 if (hang.isEmpty()) break;
+                Set<String> lo = new LinkedHashSet<>();
                 for (Map<String, Object> h : hang) {
                     sau = ((Number) h.get("id")).longValue();
                     for (String cu : timLink((String) h.get("link"))) {
-                        if (dung) return conLoiTam;
-                        if (boQua.contains(cu)) continue;
-                        choHetGioNghi();
-                        long batDau = System.nanoTime();
-                        if (chuyenMot(cu) == KetQua.LOI_TAM) conLoiTam = true;
-                        // Chạy không quá nửa sức: nghỉ bằng thời gian vừa làm, ít nhất 0,3 giây
-                        long lam = (System.nanoTime() - batDau) / 1_000_000;
-                        ngu(Duration.ofMillis(Math.max(300, lam)));
+                        if (!boQua.contains(cu)) lo.add(cu);
                     }
                 }
+                if (lamLo(new ArrayList<>(lo))) conLoiTam = true;
             }
+            if (dung) break;
         }
         return conLoiTam;
+    }
+
+    /**
+     * Chuyển một lô link, {@link #SO_LUONG} ảnh cùng lúc, không nghỉ.
+     * Trả về true nếu có link lỗi tạm.
+     */
+    boolean lamLo(List<String> lo) throws InterruptedException {
+        boolean loiTam = false;
+        if (lo.size() > 1) {
+            List<Future<KetQua>> viec = new ArrayList<>();
+            for (String cu : lo) viec.add(nhom().submit(() -> lam(cu)));
+            for (Future<KetQua> f : viec) {
+                try {
+                    if (f.get() == KetQua.LOI_TAM) loiTam = true;
+                } catch (ExecutionException e) {
+                    loi.incrementAndGet();
+                    loiTam = true;
+                    log.warn("[R2] Lỗi khi chuyển một ảnh: {}", e.getCause() == null ? e.getMessage() : e.getCause().getMessage());
+                }
+            }
+        } else {
+            for (String cu : lo) {
+                if (dung) break;
+                if (lam(cu) == KetQua.LOI_TAM) loiTam = true;
+            }
+        }
+        return loiTam;
+    }
+
+    private KetQua lam(String cu) throws InterruptedException {
+        if (dung) return KetQua.BO_QUA;
+        choHetGioNghi();
+        giuMayThuc();
+        return chuyenMot(cu);
+    }
+
+    private ExecutorService nhom() {
+        ExecutorService n = nhom;
+        if (n == null) {
+            synchronized (this) {
+                if (nhom == null) {
+                    AtomicInteger so = new AtomicInteger();
+                    nhom = Executors.newFixedThreadPool(SO_LUONG, r -> {
+                        Thread t = new Thread(r, "chuyen-anh-r2-" + so.incrementAndGet());
+                        t.setDaemon(true);
+                        t.setPriority(Thread.MIN_PRIORITY);
+                        return t;
+                    });
+                }
+                n = nhom;
+            }
+        }
+        return n;
+    }
+
+    /** Đang chuyển thì tự gọi /ping qua địa chỉ công khai để Render gói Free không cho máy ngủ giữa chừng. */
+    private void giuMayThuc() {
+        if (diaChiNgoai.isEmpty()) return;
+        long bay = System.currentTimeMillis();
+        long cuoi = lanGoiCuoi.get();
+        if (bay - cuoi < GIU_THUC_MS || !lanGoiCuoi.compareAndSet(cuoi, bay)) return;
+        try {
+            http.sendAsync(HttpRequest.newBuilder(URI.create(diaChiNgoai + "/api/v1/auth/ping"))
+                            .timeout(Duration.ofSeconds(30)).GET().build(),
+                    HttpResponse.BodyHandlers.discarding());
+        } catch (RuntimeException e) {
+            log.debug("[R2] Không tự gọi được /ping: {}", e.getMessage());
+        }
     }
 
     enum KetQua { XONG, BO_QUA, LOI_TAM }
@@ -179,7 +270,7 @@ public class ChuyenAnhCuSangR2 {
                 return KetQua.BO_QUA;
             }
             if (ma != 200) {
-                loi++;
+                loi.incrementAndGet();
                 log.warn("[R2] Cloudinary trả {} cho {} — thử lại sau.", ma, cu);
                 ngu(Duration.ofMinutes(ma == 420 || ma == 429 || ma == 401 || ma == 403 ? 10 : 1));
                 return KetQua.LOI_TAM;
@@ -187,7 +278,7 @@ public class ChuyenAnhCuSangR2 {
             goc = tl.body();
             loai = tl.headers().firstValue("Content-Type").orElse("image/jpeg");
         } catch (IOException e) {
-            loi++;
+            loi.incrementAndGet();
             log.warn("[R2] Không tải được {}: {} — thử lại sau.", cu, e.getMessage());
             ngu(Duration.ofSeconds(30));
             return KetQua.LOI_TAM;
@@ -198,18 +289,25 @@ public class ChuyenAnhCuSangR2 {
         }
 
         byte[] duLieu;
+        byte[] thuNho;
+        giaiMa.acquire();
         try {
-            duLieu = ThuNhoAnh.gonLai(goc);
-        } catch (IOException | RuntimeException e) {
-            duLieu = goc; // ảnh lạ máy chủ không đọc được: giữ nguyên như Cloudinary đang lưu
+            try {
+                duLieu = ThuNhoAnh.gonLai(goc);
+            } catch (IOException | RuntimeException e) {
+                duLieu = goc; // ảnh lạ máy chủ không đọc được: giữ nguyên như Cloudinary đang lưu
+            }
+            thuNho = ThuNhoAnh.anhVuong(duLieu, ThuNhoAnh.CANH_THU_NHO);
+        } finally {
+            giaiMa.release();
         }
-        byte[] thuNho = ThuNhoAnh.anhVuong(duLieu, ThuNhoAnh.CANH_THU_NHO);
+        goc = null; // nhả bộ nhớ sớm khi đã nén
 
         String moi;
         try {
             moi = anh.taiLenR2(ten, duLieu, thuNho, loai);
         } catch (RuntimeException e) {
-            loi++;
+            loi.incrementAndGet();
             log.warn("[R2] Không lưu được lên R2 {}: {} — thử lại sau.", cu, e.getMessage());
             ngu(Duration.ofMinutes(1));
             return KetQua.LOI_TAM;
@@ -220,9 +318,9 @@ public class ChuyenAnhCuSangR2 {
             soCho += jdbc.update("update " + bc[0] + " set " + bc[1] + " = replace(" + bc[1] + ", ?, ?)"
                     + " where strpos(" + bc[1] + ", ?) > 0", cu, moi, cu);
         }
-        daChuyen++;
-        if (daChuyen % 100 == 0) {
-            log.info("[R2] Đã chuyển {} ảnh cũ sang R2 ({} lỗi tạm).", daChuyen, loi);
+        int da = daChuyen.incrementAndGet();
+        if (da % 100 == 0) {
+            log.info("[R2] Đã chuyển {} ảnh cũ sang R2 ({} lỗi tạm).", da, loi.get());
         }
         if (soCho == 0) {
             log.info("[R2] {} đã đổi trước khi kịp thay link (ảnh R2 thừa: {}).", cu, moi);
@@ -267,8 +365,12 @@ public class ChuyenAnhCuSangR2 {
         return false;
     }
 
+    LocalTime gioVN() {
+        return ZonedDateTime.now(GioVN.VN).toLocalTime();
+    }
+
     private void choHetGioNghi() throws InterruptedException {
-        while (!dung && laGioNghi(ZonedDateTime.now(GioVN.VN).toLocalTime())) {
+        while (!dung && laGioNghi(gioVN())) {
             ngu(Duration.ofMinutes(5));
         }
     }

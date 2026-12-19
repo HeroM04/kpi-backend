@@ -187,7 +187,7 @@ public class CloudinaryService {
      * Không làm được bản thu nhỏ (ảnh HEIC, WebP… máy chủ không đọc được) thì ảnh gốc
      * giữ tên trơn, web và app hiện thẳng ảnh gốc.
      */
-    private String taiLenR2(String ten, byte[] duLieu, byte[] thuNho, String contentType) {
+    String taiLenR2(String ten, byte[] duLieu, byte[] thuNho, String contentType) {
         String duoi = duoiAnh(duLieu, contentType);
         String goc = ten;
         if (thuNho != null) {

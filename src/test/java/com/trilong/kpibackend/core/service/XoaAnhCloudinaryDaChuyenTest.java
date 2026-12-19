@@ -55,8 +55,15 @@ class XoaAnhCloudinaryDaChuyenTest {
             boolean moDuoc(String url) {
                 return !khongMo.contains(url);
             }
+
+            @Override
+            String docBaoCaoCu() {
+                return baoCaoCu;
+            }
         };
     }
+
+    String baoCaoCu = "";
 
     private void cloudinaryCo(List<String> ids) throws Exception {
         List<Map<String, Object>> ds = new ArrayList<>();
@@ -114,6 +121,37 @@ class XoaAnhCloudinaryDaChuyenTest {
         verify(api).deleteResources(ids.capture(), anyMap());
         assertThat(ids.getValue()).containsExactlyInAnyOrder("kpi-system/aaa", "kpi-system/bbb_g", "kpi-system/bbb_t", "kpi-system/eee");
         assertThat(baoCao()).contains("Có bản trên R2 → xóa: 4", "Mồ côi (không có bản R2) → giữ: 1", "không mở được → giữ: 1", "ĐÃ XÓA: 4");
+    }
+
+    @Test
+    @DisplayName("Khởi động lại sau khi đã xóa xong → không ghi đè báo cáo lần xóa")
+    void giuBaoCaoCu() throws Exception {
+        baoCaoCu = "Dọn Cloudinary lúc ...\nĐÃ XÓA: 10918 ảnh\n";
+        cloudinaryCo(List.of("kpi-system/moCoi1", "kpi-system/moCoi2"));
+
+        assertThat(viec.chay()).isZero();
+
+        verify(api, never()).deleteResources(any(), anyMap());
+        verify(s3, never()).putObject(any(PutObjectRequest.class), any(RequestBody.class));
+    }
+
+    @Test
+    @DisplayName("Chưa từng có báo cáo xóa mà không còn gì để xóa → vẫn ghi báo cáo")
+    void khongCoGiDeXoa() throws Exception {
+        cloudinaryCo(List.of("kpi-system/moCoi1"));
+
+        assertThat(viec.chay()).isZero();
+
+        assertThat(baoCao()).contains("Mồ côi (không có bản R2) → giữ: 1", "ĐÃ XÓA: 0");
+    }
+
+    @Test
+    @DisplayName("Dòng credit mỗi giờ: thêm tiêu đề một lần, nối tiếp các dòng đã có")
+    void themDong() {
+        String a = XoaAnhCloudinaryDaChuyen.themDong("ĐÃ XÓA: 5 ảnh\n", "19/12 20:00  TỔNG 30");
+        assertThat(a).isEqualTo("ĐÃ XÓA: 5 ảnh\n\nTheo dõi credit mỗi giờ:\n19/12 20:00  TỔNG 30\n");
+        String b = XoaAnhCloudinaryDaChuyen.themDong(a.stripTrailing(), "19/12 21:00  TỔNG 27");
+        assertThat(b).isEqualTo(a + "19/12 21:00  TỔNG 27\n");
     }
 
     @Test

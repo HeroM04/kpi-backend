@@ -149,6 +149,16 @@ public class XoaAnhCloudinaryDaChuyen {
                 .append(" ").append(theoThang(moCoiTheoThang)).append('\n');
         bc.append("Có link R2 nhưng không mở được → giữ: ").append(khongMo).append('\n');
 
+        if (seXoa.isEmpty()) {
+            // Máy chủ khởi động lại sau khi đã xóa xong: giữ báo cáo lần xóa, không ghi đè bằng "ĐÃ XÓA: 0"
+            String cu = docBaoCaoCu();
+            if (cu.contains("ĐÃ XÓA:")) {
+                ketQua = cu;
+                log.info("[Cloudinary] Không còn ảnh nào cần xóa (giữ {} ảnh mồ côi).", moCoi);
+                return 0;
+            }
+        }
+
         if (seXoa.size() > TOI_DA) {
             bc.append("KHÔNG XÓA: số cần xóa vượt mức an toàn ").append(TOI_DA).append('\n');
             ghiBaoCao(bc.toString());
@@ -172,19 +182,47 @@ public class XoaAnhCloudinaryDaChuyen {
         return daXoa;
     }
 
-    /** Mỗi giờ đọc lại số credit (36 giờ) và ghi vào cuối báo cáo, để thấy số giảm khi Cloudinary cập nhật. */
+    /**
+     * Mỗi giờ đọc lại số credit (36 giờ) và ghi vào cuối báo cáo, để thấy số giảm khi Cloudinary cập nhật.
+     * Máy chủ khởi động lại thì ghi tiếp vào sau các dòng đã có.
+     */
     void theoDoiCredit() throws InterruptedException {
-        String nen = ketQua;
-        StringBuilder lich = new StringBuilder();
+        String noiDung = ketQua;
         for (int i = 0; i < 36; i++) {
             Thread.sleep(Duration.ofHours(1).toMillis());
-            lich.append(ZonedDateTime.now(GioVN.VN).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")))
-                    .append("  ").append(docCredit()).append('\n');
+            noiDung = themDong(noiDung, ZonedDateTime.now(GioVN.VN)
+                    .format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")) + "  " + docCredit());
             try {
-                r2.taiVanBan(BAO_CAO, nen + "\n\nTheo dõi credit mỗi giờ:\n" + lich);
+                r2.taiVanBan(BAO_CAO, noiDung);
             } catch (RuntimeException e) {
                 log.warn("[Cloudinary] Không ghi được báo cáo lên R2: {}", e.getMessage());
             }
+        }
+    }
+
+    static final String THEO_DOI = "Theo dõi credit mỗi giờ:";
+
+    /** Nối một dòng credit vào cuối báo cáo, thêm tiêu đề mục theo dõi nếu chưa có. */
+    static String themDong(String baoCao, String dong) {
+        String s = baoCao;
+        if (!s.contains(THEO_DOI)) s = s.stripTrailing() + "\n\n" + THEO_DOI + "\n";
+        else if (!s.endsWith("\n")) s += "\n";
+        return s + dong + "\n";
+    }
+
+    /** Báo cáo đang nằm trên R2 (rỗng nếu chưa có hoặc không đọc được). */
+    String docBaoCaoCu() {
+        try {
+            HttpResponse<String> tl = http.send(HttpRequest.newBuilder(
+                            URI.create(r2.goc() + "/" + BAO_CAO + "?t=" + System.currentTimeMillis()))
+                            .timeout(Duration.ofSeconds(30)).GET().build(),
+                    HttpResponse.BodyHandlers.ofString(java.nio.charset.StandardCharsets.UTF_8));
+            return tl.statusCode() == 200 ? tl.body() : "";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "";
+        } catch (Exception e) {
+            return "";
         }
     }
 

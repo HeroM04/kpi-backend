@@ -59,6 +59,8 @@ public class XoaAnhCloudinaryDaChuyen {
     private final HttpClient http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
             .build();
+    /** Nội dung báo cáo lần chạy gần nhất, để ghi kèm số credit theo dõi mỗi giờ. */
+    private volatile String ketQua = "";
 
     public XoaAnhCloudinaryDaChuyen(Cloudinary cloudinary, KhoAnhR2 r2, JdbcTemplate jdbc,
                                     @Value("${r2.xoa-cloudinary:true}") boolean bat) {
@@ -75,6 +77,7 @@ public class XoaAnhCloudinaryDaChuyen {
             try {
                 Thread.sleep(Duration.ofMinutes(3).toMillis());
                 chay();
+                theoDoiCredit();
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
             } catch (Exception e) {
@@ -163,17 +166,49 @@ public class XoaAnhCloudinaryDaChuyen {
         bc.append("ĐÃ XÓA: ").append(daXoa).append(" ảnh\n");
         log.info("[Cloudinary] Đã xóa {} ảnh đã có bản trên R2 (giữ {} ảnh mồ côi).", daXoa, moCoi);
 
-        try {
-            Map<?, ?> dung = cloudinary.api().usage(ObjectUtils.emptyMap());
-            bc.append("\nSố Cloudinary đang tính (cập nhật ").append(dung.get("last_updated")).append("):\n");
-            for (String k : List.of("credits", "storage", "bandwidth", "transformations")) {
-                bc.append("  ").append(k).append(": ").append(dung.get(k)).append('\n');
-            }
-        } catch (Exception e) {
-            bc.append("Không đọc được số credit: ").append(e.getMessage()).append('\n');
-        }
+        bc.append("\nSố Cloudinary đang tính ngay sau khi xóa (Cloudinary cập nhật chậm ~1 ngày):\n  ")
+                .append(docCredit()).append('\n');
         ghiBaoCao(bc.toString());
         return daXoa;
+    }
+
+    /** Mỗi giờ đọc lại số credit (36 giờ) và ghi vào cuối báo cáo, để thấy số giảm khi Cloudinary cập nhật. */
+    void theoDoiCredit() throws InterruptedException {
+        String nen = ketQua;
+        StringBuilder lich = new StringBuilder();
+        for (int i = 0; i < 36; i++) {
+            Thread.sleep(Duration.ofHours(1).toMillis());
+            lich.append(ZonedDateTime.now(GioVN.VN).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM HH:mm")))
+                    .append("  ").append(docCredit()).append('\n');
+            try {
+                r2.taiVanBan(BAO_CAO, nen + "\n\nTheo dõi credit mỗi giờ:\n" + lich);
+            } catch (RuntimeException e) {
+                log.warn("[Cloudinary] Không ghi được báo cáo lên R2: {}", e.getMessage());
+            }
+        }
+    }
+
+    /** Tóm tắt số credit Cloudinary đang tính: tổng, lưu trữ, băng thông, biến đổi. */
+    String docCredit() {
+        try {
+            Map<?, ?> d = cloudinary.api().usage(ObjectUtils.emptyMap());
+            StringBuilder s = new StringBuilder();
+            if (d.get("credits") instanceof Map<?, ?> c) {
+                s.append("TỔNG ").append(c.get("usage")).append("/").append(c.get("limit")).append(" credit");
+            }
+            for (String[] k : new String[][]{{"storage", "lưu trữ"}, {"bandwidth", "băng thông"}, {"transformations", "biến đổi"}}) {
+                if (d.get(k[0]) instanceof Map<?, ?> m) {
+                    Object u = m.get("usage");
+                    String dung = u instanceof Number n && !"transformations".equals(k[0])
+                            ? String.format(java.util.Locale.ROOT, "%.2f GB", n.doubleValue() / 1e9) : String.valueOf(u);
+                    s.append(" | ").append(k[1]).append(" ").append(dung).append(" = ").append(m.get("credits_usage"));
+                }
+            }
+            s.append(" | số liệu tính đến ").append(d.get("last_updated"));
+            return s.toString();
+        } catch (Exception e) {
+            return "Không đọc được số credit: " + e.getMessage();
+        }
     }
 
     long demLinkCloudinary() {
@@ -263,8 +298,9 @@ public class XoaAnhCloudinaryDaChuyen {
     }
 
     void ghiBaoCao(String noiDung) {
+        ketQua = "Dọn Cloudinary lúc " + ZonedDateTime.now(GioVN.VN) + " (" + Instant.now() + ")\n\n" + noiDung;
         try {
-            r2.taiVanBan(BAO_CAO, "Dọn Cloudinary lúc " + ZonedDateTime.now(GioVN.VN) + " (" + Instant.now() + ")\n\n" + noiDung);
+            r2.taiVanBan(BAO_CAO, ketQua);
         } catch (RuntimeException e) {
             log.warn("[Cloudinary] Không ghi được báo cáo lên R2: {}", e.getMessage());
         }

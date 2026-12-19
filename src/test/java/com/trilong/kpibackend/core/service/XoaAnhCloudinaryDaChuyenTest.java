@@ -117,6 +117,21 @@ class XoaAnhCloudinaryDaChuyenTest {
     }
 
     @Test
+    @DisplayName("Tóm tắt credit: tổng, lưu trữ GB, băng thông GB, số lượt biến đổi")
+    void docCredit() throws Exception {
+        ApiResponse d = mock(ApiResponse.class);
+        when(d.get("credits")).thenReturn(Map.of("usage", 22.5, "limit", 25));
+        when(d.get("storage")).thenReturn(Map.of("usage", 350_000_000L, "credits_usage", 0.35));
+        when(d.get("bandwidth")).thenReturn(Map.of("usage", 9_100_000_000L, "credits_usage", 9.1));
+        when(d.get("transformations")).thenReturn(Map.of("usage", 10_400, "credits_usage", 10.4));
+        when(d.get("last_updated")).thenReturn("2026-12-19");
+        when(api.usage(anyMap())).thenReturn(d);
+
+        assertThat(viec.docCredit()).isEqualTo("TỔNG 22.5/25 credit | lưu trữ 0.35 GB = 0.35"
+                + " | băng thông 9.10 GB = 9.1 | biến đổi 10400 = 10.4 | số liệu tính đến 2026-12-19");
+    }
+
+    @Test
     @DisplayName("Số cần xóa vượt mức an toàn → không xóa gì")
     void vuotMuc() throws Exception {
         List<String> links = new ArrayList<>();

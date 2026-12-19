@@ -4,6 +4,7 @@ import com.trilong.kpibackend.core.service.CloudinaryService;
 import com.trilong.kpibackend.modules.battle.entity.FieldBattle;
 import com.trilong.kpibackend.modules.feedback.entity.Feedback;
 import com.trilong.kpibackend.modules.feedback.repository.FeedbackRepository;
+import com.trilong.kpibackend.modules.post.entity.SocialPost;
 import com.trilong.kpibackend.modules.user.entity.User;
 import com.trilong.kpibackend.modules.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -198,5 +199,22 @@ class KhieuNaiGanBaiTest {
                 .containsEntry("noiDung", "Khách ở Văn Khê")
                 .containsEntry("thongTin", "Loại: Hỗ trợ · Khách: A Nguyện · Dự án: Le Parc")
                 .doesNotContainKey("anh");
+    }
+
+    @Test
+    @DisplayName("Tóm tắt bài đăng có dạng bài (POST / VIDEO) để trang Góp ý đổi dạng khi duyệt lại")
+    void tomTatBaiDangCoDang() {
+        User u = new User();
+        u.setId(7L);
+        SocialPost p = new SocialPost();
+        p.setId(693L);
+        p.setUser(u);
+        p.setStatus("REJECTED");
+        p.setPlatform("OTHER");
+        p.setContentType("VIDEO");
+
+        var m = MucKhieuNai.cuaBaiDang(p);
+
+        assertThat(m).containsEntry("dang", "VIDEO").containsEntry("thongTin", "Kênh: OTHER · Dạng: VIDEO");
     }
 }

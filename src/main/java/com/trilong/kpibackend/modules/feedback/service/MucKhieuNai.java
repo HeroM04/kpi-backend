@@ -173,9 +173,12 @@ public class MucKhieuNai {
     }
 
     static Map<String, Object> cuaBaiDang(SocialPost p) {
-        return dung(p.getId(), maNguoi(p.getUser()), p.getStatus(), p.getRejectReason(), p.getSubmittedAt(),
+        Map<String, Object> m = dung(p.getId(), maNguoi(p.getUser()), p.getStatus(), p.getRejectReason(), p.getSubmittedAt(),
                 p.getCaption(), p.getScreenshotUrl(), p.getLink(),
                 noi(nhan("Kênh", p.getPlatform()), nhan("Dạng", p.getContentType())));
+        // Dạng bài (POST / VIDEO): trang Góp ý đổi dạng ngay lúc duyệt lại khi nhân sự chọn nhầm mục
+        if (p.getContentType() != null) m.put("dang", p.getContentType());
+        return m;
     }
 
     static Map<String, Object> cuaDaoTao(OneOnOneTraining t) {

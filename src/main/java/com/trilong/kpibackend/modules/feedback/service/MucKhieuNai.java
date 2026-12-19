@@ -166,10 +166,13 @@ public class MucKhieuNai {
     // ── Từng loại: chỉ đọc cột của chính bài, không chạm quan hệ khác ─────────
 
     static Map<String, Object> cuaThucChien(FieldBattle b) {
-        return dung(b.getId(), maNguoi(b.getUser()), b.getStatus(), b.getRejectReason(), b.getSubmittedAt(),
+        Map<String, Object> m = dung(b.getId(), maNguoi(b.getUser()), b.getStatus(), b.getRejectReason(), b.getSubmittedAt(),
                 b.getContent(), b.getPhotoUrl(), null,
                 noi(nhan("Loại", tenLoaiThucChien(b.getBattleType())), nhan("Khách", b.getCustomerName()),
                         nhan("Dự án", b.getProject())));
+        // Loại (MEETING / SUPPORT): trang Góp ý đổi loại ngay lúc duyệt lại khi nhân sự chọn nhầm
+        m.put("loaiThucChien", "SUPPORT".equalsIgnoreCase(b.getBattleType()) ? "SUPPORT" : "MEETING");
+        return m;
     }
 
     static Map<String, Object> cuaBaiDang(SocialPost p) {

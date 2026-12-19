@@ -198,6 +198,7 @@ class KhieuNaiGanBaiTest {
         assertThat(m).containsEntry("chuId", 7L).containsEntry("trangThai", "REJECTED")
                 .containsEntry("noiDung", "Khách ở Văn Khê")
                 .containsEntry("thongTin", "Loại: Hỗ trợ · Khách: A Nguyện · Dự án: Le Parc")
+                .containsEntry("loaiThucChien", "SUPPORT")
                 .doesNotContainKey("anh");
     }
 

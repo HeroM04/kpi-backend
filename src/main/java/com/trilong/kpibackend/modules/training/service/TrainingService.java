@@ -519,8 +519,16 @@ public class TrainingService {
      * không hiện.
      */
     public List<TrainingSession> getActiveSessions() {
+        return getSessionsTrongTuan(java.time.LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")));
+    }
+
+    /**
+     * Lịch đào tạo của tuần chứa {@code ngayTrongTuan} — để nhân sự chọn xem từng
+     * tuần có bao nhiêu buổi (yêu cầu 23/12/2026). Cùng thứ tự với tuần này.
+     */
+    public List<TrainingSession> getSessionsTrongTuan(java.time.LocalDate ngayTrongTuan) {
         ZoneId vnZone = ZoneId.of("Asia/Ho_Chi_Minh");
-        java.time.LocalDate thuHai = java.time.LocalDate.now(vnZone)
+        java.time.LocalDate thuHai = ngayTrongTuan
                 .with(java.time.temporal.WeekFields.ISO.dayOfWeek(), 1);
         ZonedDateTime tu = thuHai.atStartOfDay(vnZone);
         ZonedDateTime den = thuHai.plusDays(7).atStartOfDay(vnZone);
@@ -787,6 +795,29 @@ public class TrainingService {
         // điểm danh bù buổi tuần trước không trả lại điểm đào tạo của tuần đó.
         chamDiemDaoTaoTuan(userId, session.getStartTime() != null ? session.getStartTime() : bayGio);
         return savedAttendee;
+    }
+
+    /**
+     * Admin duyệt báo cáo "đã tham gia nhưng không quét được mã": tính có mặt ở
+     * buổi đó như quét mã thật, rồi chấm lại điểm đào tạo đúng TUẦN của buổi học.
+     * Đã có dòng điểm danh rồi thì chỉ chấm lại.
+     */
+    @Transactional
+    public void diemDanhTheoBaoCao(Long sessionId, Long userId) {
+        TrainingSession session = trainingSessionRepository.findById(sessionId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy buổi đào tạo."));
+        ZonedDateTime moc = session.getStartTime() != null ? session.getStartTime() : ZonedDateTime.now();
+        if (!trainingAttendeeRepository.existsBySessionIdAndUserId(sessionId, userId)) {
+            trainingAttendeeRepository.save(TrainingAttendee.builder()
+                    .sessionId(sessionId)
+                    .userId(userId)
+                    .attendedAt(moc)
+                    .source("REAL")
+                    .build());
+            trainingAttendeeRepository.flush(); // chấm lại phải thấy dòng vừa ghi
+            tuDiemDanhCungNhomKyNang(session, userId);
+        }
+        chamDiemDaoTaoTuan(userId, moc);
     }
 
     // ══════════════════════════════════════════════════════════════════════

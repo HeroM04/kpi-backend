@@ -42,6 +42,23 @@ public class SocialPostController {
         ));
     }
 
+    @Operation(summary = "Nhân sự sửa bài của mình khi còn chờ duyệt",
+            description = "Chỉ sửa được khi bài đang PENDING. Admin đã duyệt hoặc từ chối thì bài khóa lại."
+                    + " Trường nào bỏ trống thì giữ nguyên; vẫn bắt ảnh chụp, và link với Facebook/TikTok.")
+    @PutMapping("/{id}/cua-toi")
+    @PreAuthorize("hasAuthority('post:submit') or hasRole('ADMIN')")
+    public ResponseEntity<?> suaBaiCuaToi(
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @PathVariable Long id,
+            @RequestBody SubmitPostDTO dto) {
+        SocialPost post = socialPostService.suaBaiCuaToi(id, currentUser.getUserId(), dto);
+        return ResponseEntity.ok(Map.of(
+                "status", "SUCCESS",
+                "message", "Đã lưu thay đổi. Bài vẫn đang chờ Admin duyệt.",
+                "data", SocialPostResponseDTO.from(post)
+        ));
+    }
+
     @Operation(summary = "Xem lịch sử bài viết MXH của bản thân", description = "Lấy tất cả bài đăng MXH của Sales đang đăng nhập.")
     @GetMapping("/my-posts")
     @PreAuthorize("hasAuthority('post:view-my') or hasRole('ADMIN')")

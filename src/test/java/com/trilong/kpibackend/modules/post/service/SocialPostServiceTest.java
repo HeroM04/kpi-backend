@@ -232,4 +232,98 @@ class SocialPostServiceTest {
                 .isEqualTo("FACEBOOK");
         assertThat(service.submitPost(7L, guiBai("OTHER", "")).getPlatform()).isEqualTo("OTHER");
     }
+
+    // ── Trần riêng từng loại: video 15đ, bài đăng 15đ mỗi tuần (23/12/2026) ──
+
+    @Test
+    @DisplayName("Video thứ 4 trong tuần (video đã đủ 15đ) → duyệt nhưng 0đ, ghi rõ lý do")
+    void videoDaDuTran() {
+        SocialPost p = bai("PENDING");
+        p.setContentType("VIDEO");
+        when(kpi.diemDaVaoTheoLoai(7L, "post", nop, "Video xây kênh")).thenReturn(15);
+
+        service.approvePost(9L, 1L);
+
+        assertThat(p.getStatus()).isEqualTo("APPROVED");
+        verify(kpi).updateKpiPoints(eq(7L), eq("post"), eq(0), eq(nop),
+                argThat((String s) -> s.startsWith("Admin duyệt: Video xây kênh") && s.contains("đã đủ 15đ video")));
+    }
+
+    @Test
+    @DisplayName("Video đủ trần không ảnh hưởng bài đăng: bài đăng vẫn được 5đ")
+    void baiDangKhongBiVideoChiem() {
+        SocialPost p = bai("PENDING");
+        p.setContentType("POST");
+        when(kpi.diemDaVaoTheoLoai(7L, "post", nop, "Video xây kênh")).thenReturn(15);
+        when(kpi.diemDaVaoTheoLoai(7L, "post", nop, "Bài đăng")).thenReturn(10);
+
+        service.approvePost(9L, 1L);
+
+        verify(kpi).updateKpiPoints(eq(7L), eq("post"), eq(5), eq(nop), eq("Admin duyệt: Bài đăng trên Facebook"));
+    }
+
+    @Test
+    @DisplayName("Loại còn 3đ → chỉ cộng 3đ")
+    void conMotPhan() {
+        bai("PENDING");
+        when(kpi.diemDaVaoTheoLoai(7L, "post", nop, "Bài đăng")).thenReturn(12);
+        service.approvePost(9L, 1L);
+        verify(kpi).updateKpiPoints(eq(7L), eq("post"), eq(3), eq(nop), contains("chỉ còn 3đ"));
+    }
+
+    // ── Nhân sự tự sửa bài: chỉ khi còn chờ duyệt (23/12/2026) ──────────────
+
+    private SubmitPostDTO sua(String caption) {
+        SubmitPostDTO d = new SubmitPostDTO();
+        d.setCaption(caption);
+        d.setContentType("VIDEO");
+        return d;
+    }
+
+    @Test
+    @DisplayName("Bài của mình đang chờ duyệt → sửa được, giữ trạng thái chờ")
+    void suaKhiChoDuyet() {
+        SocialPost p = bai("PENDING");
+        p.setScreenshotUrl("https://anh/x.jpg");
+
+        service.suaBaiCuaToi(9L, 7L, sua("Mới"));
+
+        assertThat(p.getCaption()).isEqualTo("Mới");
+        assertThat(p.getContentType()).isEqualTo("VIDEO");
+        assertThat(p.getStatus()).isEqualTo("PENDING");
+        verify(kpi, never()).updateKpiPoints(any(), any(), anyInt(), any(), any());
+    }
+
+    @Test
+    @DisplayName("Đã duyệt hoặc đã từ chối → không sửa được")
+    void khoaSauKhiXuLy() {
+        for (String tt : new String[]{"APPROVED", "REJECTED"}) {
+            SocialPost p = bai(tt);
+            p.setScreenshotUrl("https://anh/x.jpg");
+            org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.suaBaiCuaToi(9L, 7L, sua("X")))
+                    .isInstanceOf(IllegalStateException.class).hasMessageContaining("không sửa được");
+            assertThat(p.getCaption()).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("Sửa bài của người khác → báo lỗi")
+    void suaBaiNguoiKhac() {
+        SocialPost p = bai("PENDING");
+        p.setScreenshotUrl("https://anh/x.jpg");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.suaBaiCuaToi(9L, 99L, sua("X")))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    @DisplayName("Sửa xóa mất link bài Facebook → báo lỗi như lúc nộp")
+    void suaBoLinkFacebook() {
+        SocialPost p = bai("PENDING");
+        p.setScreenshotUrl("https://anh/x.jpg");
+        p.setPlatform("FACEBOOK");
+        SubmitPostDTO d = new SubmitPostDTO();
+        d.setLink("  ");
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.suaBaiCuaToi(9L, 7L, d))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("link");
+    }
 }

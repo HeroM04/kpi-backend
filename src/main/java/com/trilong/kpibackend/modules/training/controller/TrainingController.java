@@ -30,6 +30,62 @@ public class TrainingController {
 
     private final TrainingService trainingService;
     private final com.trilong.kpibackend.modules.training.scheduler.NoTrainingWeekScheduler noTrainingWeekScheduler;
+    private final com.trilong.kpibackend.modules.training.service.BaoCaoThamGiaService baoCaoThamGiaService;
+
+    // ══════════════════════════════════════════════════════════════════════
+    //  BÁO CÁO ĐÃ THAM GIA — không quét được mã, gửi ảnh để Admin duyệt
+    // ══════════════════════════════════════════════════════════════════════
+
+    @Operation(summary = "Báo đã tham gia buổi đào tạo nhưng không quét được mã",
+            description = """
+                    Gửi ảnh chụp tại buổi học (`photoUrl`, bắt buộc) và ghi chú (`note`). Admin duyệt
+                    thì được tính có mặt như quét mã. Chỉ gửi được sau khi buổi học bắt đầu và trong
+                    tuần có buổi học (hết Chủ nhật). Gửi lại khi còn chờ duyệt = sửa ảnh/ghi chú;
+                    bị từ chối thì gửi lại được nếu còn trong tuần.
+                    """)
+    @PostMapping("/{sessionId}/bao-cao-tham-gia")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> guiBaoCaoThamGia(
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @PathVariable Long sessionId,
+            @RequestBody Map<String, String> body) {
+        var bc = baoCaoThamGiaService.gui(sessionId, currentUser.getUserId(),
+                body.get("photoUrl"), body.get("note"), java.time.ZonedDateTime.now());
+        return ResponseEntity.ok(Map.of("status", "SUCCESS",
+                "message", "Đã gửi báo cáo, chờ Admin duyệt.",
+                "data", baoCaoThamGiaService.dto(bc)));
+    }
+
+    @Operation(summary = "Báo cáo tham gia của chính mình")
+    @GetMapping("/bao-cao-tham-gia/cua-toi")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<?> baoCaoThamGiaCuaToi(@AuthenticationPrincipal UserPrincipal currentUser) {
+        return ResponseEntity.ok(Map.of("status", "SUCCESS",
+                "data", baoCaoThamGiaService.cuaToi(currentUser.getUserId())));
+    }
+
+    @Operation(summary = "Báo cáo tham gia theo trạng thái (Admin)",
+            description = "status = PENDING · APPROVED · REJECTED · ALL (mặc định PENDING)")
+    @GetMapping("/bao-cao-tham-gia")
+    @PreAuthorize("hasAuthority('training:manage') or hasRole('ADMIN')")
+    public ResponseEntity<?> dsBaoCaoThamGia(@RequestParam(required = false, defaultValue = "PENDING") String status) {
+        return ResponseEntity.ok(Map.of("status", "SUCCESS", "data", baoCaoThamGiaService.danhSach(status)));
+    }
+
+    @Operation(summary = "Duyệt / từ chối báo cáo tham gia (Admin)",
+            description = "Duyệt thì nhân sự được tính có mặt ở buổi đó và chấm lại điểm đào tạo tuần. Từ chối bắt buộc `note`.")
+    @PutMapping("/bao-cao-tham-gia/{id}")
+    @PreAuthorize("hasAuthority('training:manage') or hasRole('ADMIN')")
+    public ResponseEntity<?> duyetBaoCaoThamGia(
+            @AuthenticationPrincipal UserPrincipal currentUser,
+            @PathVariable Long id,
+            @RequestParam boolean approve,
+            @RequestParam(required = false) String note) {
+        var bc = baoCaoThamGiaService.duyet(id, currentUser.getUserId(), approve, note);
+        return ResponseEntity.ok(Map.of("status", "SUCCESS",
+                "message", approve ? "Đã duyệt, nhân sự được tính có mặt." : "Đã từ chối báo cáo.",
+                "data", baoCaoThamGiaService.dto(bc)));
+    }
 
     // ══════════════════════════════════════════════════════════════════════
     //  ĐÀO TẠO DỰ ÁN — đăng ký tham gia / xin vắng
@@ -234,8 +290,20 @@ public class TrainingController {
             description = "Chỉ trả về buổi UPCOMING từ hôm nay trở đi. Buổi quá ngày sẽ bị ẩn tự động.")
     @GetMapping("/active")
     @PreAuthorize("hasAuthority('training:view')")
-    public ResponseEntity<?> getActiveSessions() {
-        List<TrainingSession> sessions = trainingService.getActiveSessions();
+    public ResponseEntity<?> getActiveSessions(@RequestParam(required = false) String date) {
+        // date=yyyy-MM-dd: xem lịch của tuần chứa ngày đó (chọn tuần trên app); bỏ trống = tuần này
+        List<TrainingSession> sessions;
+        if (date != null && !date.isBlank()) {
+            LocalDate ngay;
+            try {
+                ngay = LocalDate.parse(date.trim());
+            } catch (java.time.format.DateTimeParseException e) {
+                return ResponseEntity.badRequest().body(Map.of("status", "ERROR", "message", "Ngày không hợp lệ: " + date));
+            }
+            sessions = trainingService.getSessionsTrongTuan(ngay);
+        } else {
+            sessions = trainingService.getActiveSessions();
+        }
 
         List<TrainingSessionResponseDTO> dtos = sessions.stream()
                 .map(s -> {

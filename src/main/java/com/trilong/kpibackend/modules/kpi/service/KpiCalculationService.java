@@ -272,6 +272,25 @@ public class KpiCalculationService {
     }
 
     /**
+     * Số điểm THỰC đang giữ trong tuần chứa {@code moc} của một loại khoản trong
+     * nhóm, nhận ra loại qua tên ghi sau dấu hai chấm của diễn giải — ví dụ loại
+     * "Video xây kênh" gồm "Admin duyệt: Video xây kênh trên TIKTOK" (+) và
+     * "Admin gỡ duyệt: Video xây kênh…" (−). Dùng để chặn trần riêng từng loại
+     * bên trong một nhóm (video 15đ, bài viết 15đ trong nhóm Lan tỏa 30đ).
+     */
+    public int diemDaVaoTheoLoai(Long userId, String nhom, ZonedDateTime moc, String tenLoai) {
+        if (userId == null || moc == null || tenLoai == null) return 0;
+        String dau = ": " + tenLoai;
+        int tong = 0;
+        for (KpiLedgerEntry e : kpiLedgerEntryRepository
+                .findByUserIdAndCategoryAndWeekOrderByIdAsc(userId, nhom, getWeekString(moc))) {
+            if (e.getReason() == null || !e.getReason().contains(dau)) continue;
+            tong += e.getEffectivePoints() == null ? 0 : e.getEffectivePoints();
+        }
+        return Math.max(0, tong);
+    }
+
+    /**
      * Những ai có chốt căn ĐÃ DUYỆT trong tháng KPI — tháng tính theo ngày nộp,
      * cùng quy tắc tuần thuộc tháng của thứ Hai. Đây là cách báo cáo Excel xếp
      * loại "đạt 100% nhờ chốt căn"; màn hình web/app phải dùng đúng cách này, không

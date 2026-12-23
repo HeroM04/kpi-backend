@@ -171,8 +171,7 @@ public class SocialPostService {
             if (wasApproved && !nowApproved) {
                 thuHoiDiem(post, "Admin gỡ duyệt: ");
             } else if (!wasApproved && nowApproved) {
-                kpiCalculationService.updateKpiPoints(post.getUser().getId(), "post", KPI_POINTS_POST,
-                        post.getSubmittedAt(), "Admin duyệt: " + moTa(post));
+                congDiemDuyet(post);
             }
 
             post.setStatus(newStatus);
@@ -207,9 +206,8 @@ public class SocialPostService {
         post.setApprovedAt(ZonedDateTime.now());
         SocialPost savedPost = socialPostRepository.save(post);
 
-        // Cá»™ng Ä‘iá»ƒm KPI tuáº§n gá»­i yÃªu cáº§u
-        kpiCalculationService.updateKpiPoints(post.getUser().getId(), "post", KPI_POINTS_POST,
-                post.getSubmittedAt(), "Admin duyệt: " + moTa(post));
+        // Cộng điểm vào tuần NỘP bài
+        congDiemDuyet(post);
 
         return savedPost;
     }
@@ -247,6 +245,80 @@ public class SocialPostService {
         }
 
         socialPostRepository.delete(post);
+    }
+
+    /**
+     * Trần riêng mỗi loại trong nhóm Lan tỏa (quy định 23/12/2026): video xây kênh
+     * tối đa 15đ/tuần, bài đăng tối đa 15đ/tuần — tức mỗi loại 3 bài. Trước đây hai
+     * loại chung trần 30đ nên 6 bài đăng là đầy nhóm, video nộp sau không còn điểm.
+     */
+    static final int TRAN_MOI_LOAI = 15;
+
+    /**
+     * Cộng điểm khi duyệt một bài: 5đ, nhưng không vượt trần 15đ của loại bài đó
+     * trong tuần nộp. Loại đã đủ thì vẫn ghi một dòng 0đ có giải thích, để nhân sự
+     * biết bài đã được duyệt và vì sao không có điểm.
+     */
+    private void congDiemDuyet(SocialPost post) {
+        Long uid = post.getUser().getId();
+        boolean video = "VIDEO".equals(post.getContentType());
+        String loai = video ? "Video xây kênh" : "Bài đăng";
+        int daCo = kpiCalculationService.diemDaVaoTheoLoai(uid, "post", post.getSubmittedAt(), loai);
+        int duocCong = Math.max(0, Math.min(KPI_POINTS_POST, TRAN_MOI_LOAI - daCo));
+
+        String dienGiai = "Admin duyệt: " + moTa(post);
+        if (duocCong == 0) {
+            dienGiai += " — tuần này đã đủ " + TRAN_MOI_LOAI + "đ " + (video ? "video" : "bài đăng")
+                    + " (tối đa 3 " + (video ? "video" : "bài") + ")";
+        } else if (duocCong < KPI_POINTS_POST) {
+            dienGiai += " — " + (video ? "video" : "bài đăng") + " tuần này chỉ còn " + duocCong
+                    + "đ (tối đa " + TRAN_MOI_LOAI + "đ)";
+        }
+        kpiCalculationService.updateKpiPoints(uid, "post", duocCong, post.getSubmittedAt(), dienGiai);
+    }
+
+    /**
+     * Nhân sự tự sửa bài của mình — CHỈ khi bài còn chờ duyệt. Admin đã duyệt hay
+     * từ chối thì bài khóa lại, muốn khác thì nộp bài mới. Kiểm tra giống lúc nộp:
+     * bắt buộc ảnh chụp, Facebook/TikTok bắt buộc link.
+     */
+    @Transactional
+    public SocialPost suaBaiCuaToi(Long postId, Long userId, SubmitPostDTO dto) {
+        SocialPost post = socialPostRepository.findById(postId)
+                .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy bài đăng."));
+        if (post.getUser() == null || !post.getUser().getId().equals(userId)) {
+            throw new IllegalArgumentException("Bạn chỉ sửa được bài của chính mình.");
+        }
+        if (!"PENDING".equals(post.getStatus())) {
+            throw new IllegalStateException("APPROVED".equals(post.getStatus())
+                    ? "Bài đã được duyệt nên không sửa được nữa."
+                    : "Bài đã bị từ chối nên không sửa được nữa. Hãy nộp bài mới.");
+        }
+
+        String nenTang = dto.getPlatform() == null || dto.getPlatform().isBlank()
+                ? post.getPlatform() : chuanHoaNenTang(dto.getPlatform());
+        String anh = dto.getScreenshotUrl() == null ? post.getScreenshotUrl() : dto.getScreenshotUrl().trim();
+        String link = dto.getLink() == null ? post.getLink() : dto.getLink().trim();
+        if (link == null) link = "";
+        if (anh == null || anh.isBlank()) {
+            throw new IllegalArgumentException("Cần ảnh chụp màn hình bài đăng để Admin đối chiếu.");
+        }
+        if (canLink(nenTang) && link.isEmpty()) {
+            throw new IllegalArgumentException("Bài trên " + tenNenTang(nenTang)
+                    + " cần dán link bài đăng để Admin mở ra kiểm tra.");
+        }
+        if (!link.isEmpty() && !link.toLowerCase().startsWith("http")) {
+            throw new IllegalArgumentException("Link phải bắt đầu bằng http hoặc https.");
+        }
+
+        post.setPlatform(nenTang);
+        post.setLink(com.trilong.kpibackend.core.utils.LinkFacebook.gonLinkBai(link));
+        post.setScreenshotUrl(anh);
+        if (dto.getCaption() != null) post.setCaption(dto.getCaption());
+        if (dto.getContentType() != null && !dto.getContentType().isBlank()) {
+            post.setContentType(normalizeContentType(dto.getContentType()));
+        }
+        return socialPostRepository.save(post);
     }
 
     /**

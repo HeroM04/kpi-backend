@@ -387,4 +387,30 @@ class KpiCalculationServiceTest {
                     .isInstanceOf(IllegalArgumentException.class);
         }
     }
+
+    // ── Điểm đã vào theo loại (trần riêng video / bài đăng, 23/12/2026) ──────
+
+    private static KpiLedgerEntry dong(String lyDo, int thuc) {
+        KpiLedgerEntry e = new KpiLedgerEntry();
+        e.setReason(lyDo);
+        e.setPoints(thuc);
+        e.setEffectivePoints(thuc);
+        return e;
+    }
+
+    @Test
+    @DisplayName("Cộng đúng loại trong tuần: tính cả dòng gỡ duyệt, bỏ loại khác và gieo hạt")
+    void diemDaVaoTheoLoai() {
+        ZonedDateTime moc = ZonedDateTime.of(2026, 12, 23, 10, 0, 0, 0, VN);
+        when(kpiLedgerEntryRepository.findByUserIdAndCategoryAndWeekOrderByIdAsc(7L, "post", "2026-W52"))
+                .thenReturn(List.of(
+                        dong("Admin duyệt: Video xây kênh trên TIKTOK", 5),
+                        dong("Admin duyệt: Video xây kênh trên TIKTOK", 5),
+                        dong("Admin gỡ duyệt: Video xây kênh trên TIKTOK", -5),
+                        dong("Admin duyệt: Bài đăng trên FACEBOOK", 5),
+                        dong("Gieo hạt — Nguyễn A bạn giới thiệu đã làm đủ một tháng", 15)));
+
+        assertThat(service.diemDaVaoTheoLoai(7L, "post", moc, "Video xây kênh")).isEqualTo(5);
+        assertThat(service.diemDaVaoTheoLoai(7L, "post", moc, "Bài đăng")).isEqualTo(5);
+    }
 }

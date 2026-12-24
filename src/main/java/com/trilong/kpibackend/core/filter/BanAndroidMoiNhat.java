@@ -32,7 +32,8 @@ import java.util.function.Predicate;
  *   <li>Xóa bản phát hành lỗi trên GitHub thì số đi xuống theo, mở lại cho bản
  *       trước đó. Không bao giờ thấp hơn mức đặt trong {@code application.yml}.</li>
  * </ul>
- * Tắt bằng {@code APP_ANDROID_THEO_BAN_MOI_NHAT=false}.
+ * Từ 24/12/2026 mặc định TẮT trong {@code application.yml} (bản mới không bắt buộc);
+ * bật lại bằng {@code APP_ANDROID_THEO_BAN_MOI_NHAT=true}.
  */
 @Slf4j
 @Component

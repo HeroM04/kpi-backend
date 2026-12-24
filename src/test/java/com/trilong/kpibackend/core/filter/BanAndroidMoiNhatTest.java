@@ -47,6 +47,32 @@ class BanAndroidMoiNhatTest {
         assertThat(b.soBuild()).isZero();
     }
 
+    /** Đọc application.yml thật, kèm biến môi trường như đặt trên Render. */
+    private static String cauHinh(String khoa, java.util.Map<String, Object> bienMoiTruong) throws Exception {
+        var nguon = new org.springframework.core.env.MutablePropertySources();
+        nguon.addLast(new org.springframework.core.env.MapPropertySource("bien", bienMoiTruong));
+        new org.springframework.boot.env.YamlPropertySourceLoader()
+                .load("yml", new org.springframework.core.io.ClassPathResource("application.yml"))
+                .forEach(nguon::addLast);
+        return new org.springframework.core.env.PropertySourcesPropertyResolver(nguon).getProperty(khoa);
+    }
+
+    @Test
+    @DisplayName("Cấu hình thật: bản Android mới không bắt buộc; biến môi trường bật lại được")
+    void cauHinhThat() throws Exception {
+        String khoa = "app.cap-nhat-app.android-theo-ban-moi-nhat";
+        assertThat(cauHinh(khoa, java.util.Map.of())).isEqualTo("false");
+        assertThat(cauHinh(khoa, java.util.Map.of("APP_ANDROID_THEO_BAN_MOI_NHAT", "true"))).isEqualTo("true");
+
+        // Đã phát bản 98: máy đang dùng 97 vẫn vào bình thường, 96 vẫn bị chặn như trước
+        BanAndroidMoiNhat b = new BanAndroidMoiNhat(Boolean.parseBoolean(cauHinh(khoa, java.util.Map.of())), LINK);
+        b.apDung(json(98), link -> true);
+        int san = Integer.parseInt(cauHinh("app.cap-nhat-app.build-toi-thieu-android", java.util.Map.of()));
+        PhienBanAppFilter f = new PhienBanAppFilter(san, 185, LINK, b);
+        assertThat(ma(f, "97")).isEqualTo(200);
+        assertThat(ma(f, "96")).isEqualTo(426);
+    }
+
     private static int ma(PhienBanAppFilter f, String soBuild) throws Exception {
         MockHttpServletRequest req = new MockHttpServletRequest("GET", "/api/v1/auth/ping");
         req.addHeader(PhienBanAppFilter.DAU_SO_BUILD, soBuild);

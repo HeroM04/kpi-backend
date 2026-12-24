@@ -57,6 +57,7 @@ import java.util.Map;
  * <p><b>Android tự nâng mức</b> theo bản mới nhất đã phát hành trên GitHub
  * Releases ({@link BanAndroidMoiNhat}, từ 17/12/2026): build Android xong là bản
  * cũ hơn bị yêu cầu cập nhật. Mức trong cấu hình là mức sàn. iPhone đặt tay.
+ * Đang tắt từ 24/12/2026, khi tắt chỉ còn mức trong cấu hình.
  *
  * <p><b>Mặc định tắt</b> (mức tối thiểu = 0). Bật bằng biến môi trường trên
  * Render: {@code APP_BUILD_TOI_THIEU_ANDROID}, {@code APP_BUILD_TOI_THIEU_IOS}.

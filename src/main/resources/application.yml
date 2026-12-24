@@ -29,16 +29,18 @@ app:
     enabled: true
   # Ép cập nhật app điện thoại (xem PhienBanAppFilter): app từ 1.3.0 cũ hơn mức
   # dưới đây mở lên là hiện hộp Cập nhật; app trước 1.3.0 bị đăng xuất. 0 = tắt.
-  # ANDROID TỰ NÂNG theo bản mới nhất trên GitHub Releases (BanAndroidMoiNhat, từ
-  # 17/12/2026; tắt bằng APP_ANDROID_THEO_BAN_MOI_NHAT=false) — số Android dưới đây
-  # chỉ là mức sàn, không cần sửa tay nữa.
+  # ANDROID TỰ NÂNG theo bản mới nhất trên GitHub Releases (BanAndroidMoiNhat): ĐANG
+  # TẮT từ 24/12/2026 — bản mới không bắt buộc, app chỉ hỏi "Cập nhật / Để sau". Số
+  # Android dưới đây là mức chặn duy nhất, giữ ở 97 (bản phát 17/12). Muốn bản mới
+  # nhất thành bắt buộc: nâng số này, hoặc đặt APP_ANDROID_THEO_BAN_MOI_NHAT=true.
   # iPhone đặt tay: CHỈ nâng lên số build trên TestFlight có trạng thái ngoài
   # (nhóm "Sale nội bộ") phải là đang thử, không phải chờ Apple duyệt. Số > 0 thì
   # app chưa gửi số bản (trước 14/12/2026) bị chặn ở cả hai nền tảng.
   # Bật 16/12/2026: Android 96 (16/12), iPhone 185 (16/12). Biến môi trường trên
   # Render (nếu có đặt) được ưu tiên hơn số ở đây.
   cap-nhat-app:
-    build-toi-thieu-android: ${APP_BUILD_TOI_THIEU_ANDROID:96}
+    android-theo-ban-moi-nhat: ${APP_ANDROID_THEO_BAN_MOI_NHAT:false}
+    build-toi-thieu-android: ${APP_BUILD_TOI_THIEU_ANDROID:97}
     build-toi-thieu-ios: ${APP_BUILD_TOI_THIEU_IOS:185}
 
 aws:

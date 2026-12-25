@@ -35,7 +35,7 @@ public class FieldBattleController {
     public ResponseEntity<?> submitBattle(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @Valid @RequestBody SubmitFieldBattleDTO dto) {
-        FieldBattle battle = fieldBattleService.submitBattle(currentUser.getUserId(), dto);
+        FieldBattle battle = fieldBattleService.submitBattle(currentUser.nguoiDungTen(dto.getUserId()), dto);
         return ResponseEntity.ok(Map.of(
                 "status", "SUCCESS",
                 "message", "Đã gửi báo cáo thực chiến thành công!",

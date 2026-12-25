@@ -25,4 +25,7 @@ public class SubmitDealDTO {
     private Double commission;
 
     private String contractPhotoUrl;
+
+    /** Admin thêm tay trên web: nhân sự được chọn. App không gửi trường này. */
+    private Long userId;
 }

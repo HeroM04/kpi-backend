@@ -29,6 +29,12 @@ public class SocialPostService {
 
     @Transactional
     public SocialPost submitPost(Long userId, SubmitPostDTO dto) {
+        return submitPost(userId, dto, false);
+    }
+
+    /** @param adminNhapTay Admin thêm tay trên web cho nhân sự {@code userId} — form không có ô ảnh nên không bắt ảnh, link */
+    @Transactional
+    public SocialPost submitPost(Long userId, SubmitPostDTO dto, boolean adminNhapTay) {
         try { messagingTemplate.convertAndSend("/topic/admin/requests", (Object) java.util.Map.of("type", "POST", "message", "Co yeu cau bai post moi!")); } catch(Exception e){}
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new IllegalArgumentException("KhÃ´ng tÃ¬m tháº¥y ngÆ°á»i dÃ¹ng"));
@@ -36,7 +42,7 @@ public class SocialPostService {
         // Link và caption không bắt buộc (story, video xây kênh thường không có
         // link); bằng chứng bắt buộc duy nhất là ẢNH CHỤP MÀN HÌNH bài đăng.
         // Admin nhập tay trên web (form không có ô ảnh) thì không bắt.
-        boolean laAdmin = "ADMIN".equals(user.getRole());
+        boolean laAdmin = adminNhapTay || "ADMIN".equals(user.getRole());
         if (!laAdmin && (dto.getScreenshotUrl() == null || dto.getScreenshotUrl().isBlank())) {
             throw new IllegalArgumentException("Cần ảnh chụp màn hình bài đăng để Admin đối chiếu.");
         }

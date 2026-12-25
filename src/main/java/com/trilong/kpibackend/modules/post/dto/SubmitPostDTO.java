@@ -26,4 +26,7 @@ public class SubmitPostDTO {
 
     /** VIDEO = video xây kênh, POST = bài đăng/story. Bỏ trống mặc định POST. */
     private String contentType;
+
+    /** Admin thêm tay trên web: nhân sự được chọn. App không gửi trường này. */
+    private Long userId;
 }

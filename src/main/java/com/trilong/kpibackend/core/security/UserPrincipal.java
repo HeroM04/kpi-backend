@@ -123,6 +123,22 @@ public class UserPrincipal implements UserDetails {
     public boolean isTruongPhong()  { return "TRUONG_PHONG".equals(role); }
     public boolean isVanPhong()     { return "VAN_PHONG".equals(role); }
 
+    /**
+     * Ai đứng tên bản ghi vừa gửi lên.
+     *
+     * <p>App không gửi {@code userIdChon} → chính người đang đăng nhập. Admin
+     * "thêm tay" trên web thì chọn nhân sự trong form → đúng người được chọn;
+     * trước đây lựa chọn này bị bỏ qua, bản ghi nằm dưới tên Admin.
+     * Người khác mà gửi hộ thì báo lỗi, không lặng lẽ ghi sang tên mình.
+     */
+    public Long nguoiDungTen(Long userIdChon) {
+        if (userIdChon == null || userIdChon.equals(userId)) return userId;
+        if (!isAdmin()) {
+            throw new IllegalArgumentException("Chỉ Admin được thêm thay cho nhân sự khác.");
+        }
+        return userIdChon;
+    }
+
     /** Duyệt check-in / báo cáo KPI */
     public boolean canApprove() { return isAdmin() || isTruongPhong(); }
 

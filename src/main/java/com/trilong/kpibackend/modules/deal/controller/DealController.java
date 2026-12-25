@@ -35,7 +35,7 @@ public class DealController {
     public ResponseEntity<?> submitDeal(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @Valid @RequestBody SubmitDealDTO dto) {
-        Deal deal = dealService.submitDeal(currentUser.getUserId(), dto);
+        Deal deal = dealService.submitDeal(currentUser.nguoiDungTen(dto.getUserId()), dto);
         return ResponseEntity.ok(Map.of(
                 "status", "SUCCESS",
                 "message", "Đã gửi yêu cầu chốt căn thành công!",

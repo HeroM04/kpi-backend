@@ -34,7 +34,8 @@ public class SocialPostController {
     public ResponseEntity<?> submitPost(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @Valid @RequestBody SubmitPostDTO dto) {
-        SocialPost post = socialPostService.submitPost(currentUser.getUserId(), dto);
+        SocialPost post = socialPostService.submitPost(
+                currentUser.nguoiDungTen(dto.getUserId()), dto, currentUser.isAdmin());
         return ResponseEntity.ok(Map.of(
                 "status", "SUCCESS",
                 "message", "Đã gửi bài đăng MXH thành công!",

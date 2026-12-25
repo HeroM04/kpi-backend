@@ -131,6 +131,19 @@ class SocialPostServiceTest {
     }
 
     @Test
+    @DisplayName("Admin thêm tay cho một nhân sự → không bắt ảnh, link; bài đứng tên nhân sự đó")
+    void adminThemChoNhanSu() {
+        when(userRepository.findById(7L)).thenReturn(Optional.of(nhanSu));
+        SubmitPostDTO dto = new SubmitPostDTO();
+        dto.setPlatform("FACEBOOK");
+
+        SocialPost p = service.submitPost(7L, dto, true);
+
+        assertThat(p.getUser()).isSameAs(nhanSu);
+        assertThat(p.getStatus()).isEqualTo("PENDING");
+    }
+
+    @Test
     @DisplayName("Admin nhập tay trên web (không có ô ảnh) → vẫn thêm được")
     void adminNhapTay() {
         when(userRepository.findById(1L)).thenReturn(Optional.of(User.builder().id(1L).role("ADMIN").build()));

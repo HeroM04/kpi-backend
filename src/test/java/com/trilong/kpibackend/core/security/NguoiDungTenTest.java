@@ -82,6 +82,37 @@ class NguoiDungTenTest {
     }
 
     @Test
+    @DisplayName("Ngày cuộc gặp: Admin chọn được, nhân sự tự gửi kèm thì bỏ qua")
+    void ngayCuocGap() {
+        FieldBattleService thucChien = mock(FieldBattleService.class);
+        when(thucChien.submitBattle(anyLong(), any())).thenReturn(FieldBattle.builder().id(1L).user(nhanSu).build());
+        java.time.LocalDateTime ngayCu = java.time.LocalDateTime.of(2026, 9, 10, 9, 0);
+
+        SubmitFieldBattleDTO cuaAdmin = new SubmitFieldBattleDTO();
+        cuaAdmin.setUserId(9L);
+        cuaAdmin.setThoiGianGap(ngayCu);
+        new FieldBattleController(thucChien).submitBattle(admin, cuaAdmin);
+        assertThat(cuaAdmin.getThoiGianGap()).isEqualTo(ngayCu);
+
+        SubmitFieldBattleDTO cuaSale = new SubmitFieldBattleDTO();
+        cuaSale.setThoiGianGap(ngayCu);
+        new FieldBattleController(thucChien).submitBattle(sale, cuaSale);
+        assertThat(cuaSale.getThoiGianGap()).isNull();
+    }
+
+    @Test
+    @DisplayName("Form Sửa gửi lại cả bản ghi (submittedAt có múi giờ) → vẫn đọc được; thêm tay đọc đúng giờ đã chọn")
+    void docDuLieuTuWeb() throws Exception {
+        var doc = org.springframework.http.converter.json.Jackson2ObjectMapperBuilder.json().build();
+        var sua = doc.readValue("{\"id\":4,\"userId\":9,\"submittedAt\":\"2026-11-03T14:30:00+07:00\",\"content\":\"x\",\"status\":\"APPROVED\"}",
+                com.trilong.kpibackend.modules.battle.dto.UpdateFieldBattleDTO.class);
+        assertThat(sua.getStatus()).isEqualTo("APPROVED");
+
+        var them = doc.readValue("{\"userId\":9,\"content\":\"x\",\"thoiGianGap\":\"2026-11-03T14:30\"}", SubmitFieldBattleDTO.class);
+        assertThat(them.getThoiGianGap()).isEqualTo(java.time.LocalDateTime.of(2026, 11, 3, 14, 30));
+    }
+
+    @Test
     @DisplayName("Nhân sự gửi bài từ app → vẫn bắt ảnh như cũ (không được coi là Admin nhập tay)")
     void nhanSuGuiBai() {
         SocialPostService baiDang = mock(SocialPostService.class);

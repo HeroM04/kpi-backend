@@ -28,4 +28,13 @@ public class SubmitFieldBattleDTO {
 
     /** Admin thêm tay trên web: nhân sự được chọn. App không gửi trường này. */
     private Long userId;
+
+    /**
+     * Admin thêm tay trên web: ngày giờ cuộc gặp, giờ Việt Nam (yyyy-MM-ddTHH:mm).
+     * Người khác gửi thì bỏ qua — nhân sự không tự lùi ngày báo cáo được.
+     *
+     * <p>Không đặt tên {@code submittedAt}: form Sửa gửi lại cả bản ghi, trong đó
+     * submittedAt có múi giờ, đọc vào LocalDateTime là lỗi cả lượt sửa.
+     */
+    private java.time.LocalDateTime thoiGianGap;
 }

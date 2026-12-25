@@ -3,7 +3,6 @@ package com.trilong.kpibackend.modules.battle.entity;
 import com.trilong.kpibackend.modules.user.entity.User;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.ZonedDateTime;
 
@@ -63,7 +62,10 @@ public class FieldBattle {
     @Builder.Default
     private String status = "PENDING"; // PENDING, APPROVED, REJECTED
 
-    @CreationTimestamp
+    /**
+     * Lúc nộp — điểm tính vào tuần / tháng của mốc này. Trống thì lấy lúc lưu;
+     * Admin thêm tay báo cáo cũ thì là ngày giờ cuộc gặp Admin chọn.
+     */
     @Column(name = "submitted_at", updatable = false)
     private ZonedDateTime submittedAt;
 
@@ -81,5 +83,6 @@ public class FieldBattle {
     @PrePersist
     public void prePersist() {
         if (this.status == null) this.status = "PENDING";
+        if (this.submittedAt == null) this.submittedAt = ZonedDateTime.now();
     }
 }

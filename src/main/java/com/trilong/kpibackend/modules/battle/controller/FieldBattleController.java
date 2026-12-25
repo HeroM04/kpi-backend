@@ -35,6 +35,7 @@ public class FieldBattleController {
     public ResponseEntity<?> submitBattle(
             @AuthenticationPrincipal UserPrincipal currentUser,
             @Valid @RequestBody SubmitFieldBattleDTO dto) {
+        if (!currentUser.isAdmin()) dto.setThoiGianGap(null);
         FieldBattle battle = fieldBattleService.submitBattle(currentUser.nguoiDungTen(dto.getUserId()), dto);
         return ResponseEntity.ok(Map.of(
                 "status", "SUCCESS",

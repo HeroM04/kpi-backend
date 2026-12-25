@@ -181,6 +181,52 @@ class FieldBattleServiceTest {
         verify(fieldBattleRepository, never()).save(any());
     }
 
+    @Test
+    @DisplayName("Admin thêm tay chọn ngày cũ → lưu đúng ngày giờ đó (giờ VN), duyệt thì điểm vào mốc đó")
+    void themTayNgayCu() {
+        when(userRepository.khoaTheoId(7L)).thenReturn(Optional.of(nhanSu));
+        when(fieldBattleRepository.findByUserIdAndSubmittedAtAfter(eq(7L), any())).thenReturn(java.util.List.of());
+        var dto = guiBaoCao("MEETING", "gặp khách tháng trước");
+        dto.setThoiGianGap(java.time.LocalDateTime.of(2026, 9, 10, 9, 0));
+
+        FieldBattle b = service.submitBattle(7L, dto);
+
+        ZonedDateTime moc = ZonedDateTime.of(2026, 9, 10, 9, 0, 0, 0, ZoneId.of("Asia/Ho_Chi_Minh"));
+        assertThat(b.getSubmittedAt()).isEqualTo(moc);
+
+        when(fieldBattleRepository.findById(70L)).thenReturn(Optional.of(b));
+        service.approveBattle(70L, 1L);
+        verify(kpi).updateKpiPoints(eq(7L), eq("meeting"), eq(10), eq(moc), anyString());
+    }
+
+    @Test
+    @DisplayName("Admin bấm Thêm hai lần cho báo cáo ngày cũ → chỉ một bản; khác giờ thì là bản khác")
+    void themTayNgayCuBamHaiLan() {
+        FieldBattle cu = daCo("MEETING", "gặp khách");
+        cu.setSubmittedAt(ZonedDateTime.of(2026, 9, 10, 9, 0, 0, 0, ZoneId.of("Asia/Ho_Chi_Minh")));
+        when(userRepository.khoaTheoId(7L)).thenReturn(Optional.of(nhanSu));
+        when(fieldBattleRepository.findByUserIdAndSubmittedAtAfter(eq(7L), any())).thenReturn(java.util.List.of(cu));
+
+        var lap = guiBaoCao("MEETING", "gặp khách");
+        lap.setThoiGianGap(java.time.LocalDateTime.of(2026, 9, 10, 9, 0));
+        assertThat(service.submitBattle(7L, lap)).isSameAs(cu);
+
+        var khacGio = guiBaoCao("MEETING", "gặp khách");
+        khacGio.setThoiGianGap(java.time.LocalDateTime.of(2026, 9, 10, 14, 0));
+        assertThat(service.submitBattle(7L, khacGio)).isNotSameAs(cu);
+    }
+
+    @Test
+    @DisplayName("Chọn ngày chưa tới → báo lỗi, không lưu")
+    void themTayNgayChuaToi() {
+        when(userRepository.khoaTheoId(7L)).thenReturn(Optional.of(nhanSu));
+        var dto = guiBaoCao("MEETING", "gặp khách");
+        dto.setThoiGianGap(java.time.LocalDateTime.now().plusDays(2));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> service.submitBattle(7L, dto))
+                .isInstanceOf(IllegalArgumentException.class);
+        verify(fieldBattleRepository, never()).save(any());
+    }
+
     // ── Sửa báo cáo qua modal "Sửa" trên web (PUT /field-battle/{id}) ─────────
 
     private com.trilong.kpibackend.modules.battle.dto.UpdateFieldBattleDTO sua(String trangThai, String lyDo) {

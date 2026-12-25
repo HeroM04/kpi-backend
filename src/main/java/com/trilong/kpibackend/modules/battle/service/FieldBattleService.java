@@ -63,7 +63,14 @@ public class FieldBattleService {
         User user = userRepository.khoaTheoId(userId)
                 .orElseThrow(() -> new IllegalArgumentException("Không tìm thấy người dùng"));
 
-        FieldBattle daGui = timBanVuaGui(userId, chuanHoaLoai(dto.getBattleType()), dto.getContent());
+        // Chỉ Admin thêm tay mới có mốc này (controller đã bỏ của người khác)
+        ZonedDateTime lucGap = dto.getThoiGianGap() == null ? null
+                : dto.getThoiGianGap().atZone(com.trilong.kpibackend.core.utils.GioVN.VN);
+        if (lucGap != null && lucGap.isAfter(ZonedDateTime.now().plusMinutes(5))) {
+            throw new IllegalArgumentException("Thời gian cuộc gặp chưa tới, hãy chọn lại.");
+        }
+
+        FieldBattle daGui = timBanVuaGui(userId, chuanHoaLoai(dto.getBattleType()), dto.getContent(), lucGap);
         if (daGui != null) {
             // Trả lại đúng bản đã có (app cũ vẫn báo "thành công"), không tạo bản trùng
             log.info("[ThucChien] Bỏ lượt gửi lặp của userId={} — trùng báo cáo #{}", userId, daGui.getId());
@@ -89,6 +96,7 @@ public class FieldBattleService {
                 .longitude(dto.getLongitude())
                 .battleType(chuanHoaLoai(dto.getBattleType()))
                 .status("PENDING")
+                .submittedAt(lucGap)
                 .build();
 
         FieldBattle savedData = fieldBattleRepository.save(battle);
@@ -100,12 +108,18 @@ public class FieldBattleService {
         return savedData;
     }
 
-    /** Báo cáo cùng loại, cùng nội dung (bỏ khác biệt hoa thường, dấu cách thừa) vừa gửi gần đây. */
-    private FieldBattle timBanVuaGui(Long userId, String loai, String noiDung) {
+    /**
+     * Báo cáo cùng loại, cùng nội dung (bỏ khác biệt hoa thường, dấu cách thừa) vừa gửi gần đây.
+     * Admin thêm tay có chọn giờ ({@code lucGap}) thì so đúng giờ đó — báo cáo lùi ngày
+     * không nằm trong 2 phút gần đây nên bấm Thêm hai lần sẽ lọt.
+     */
+    private FieldBattle timBanVuaGui(Long userId, String loai, String noiDung, ZonedDateTime lucGap) {
         String k = chuanNoiDung(noiDung);
+        ZonedDateTime tu = lucGap == null ? ZonedDateTime.now().minus(CUA_SO_NOP_TRUNG) : lucGap.minusSeconds(1);
         return fieldBattleRepository
-                .findByUserIdAndSubmittedAtAfter(userId, ZonedDateTime.now().minus(CUA_SO_NOP_TRUNG))
+                .findByUserIdAndSubmittedAtAfter(userId, tu)
                 .stream()
+                .filter(b -> lucGap == null || lucGap.isEqual(b.getSubmittedAt()))
                 .filter(b -> loai.equals(chuanHoaLoai(b.getBattleType())) && k.equals(chuanNoiDung(b.getContent())))
                 .findFirst().orElse(null);
     }
